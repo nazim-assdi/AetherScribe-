@@ -1,13 +1,11 @@
 
 import React, { useEffect, useState, useRef } from 'react';
-import { AISettings, Book, BookConfig, DEFAULT_AI_SETTINGS, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
+import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
 import { generateBookStructure, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
-import AISettingsDrawer from './components/AISettingsDrawer';
 
 const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
-const AI_SETTINGS_KEY = 'aetherscribe.ai.settings.v1';
 
 const loadWorkspace = () => {
   try {
@@ -25,14 +23,6 @@ const loadWorkspace = () => {
   }
 };
 
-const loadAISettings = (): AISettings => {
-  try {
-    const raw = localStorage.getItem(AI_SETTINGS_KEY);
-    return raw ? { ...DEFAULT_AI_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_AI_SETTINGS };
-  } catch {
-    return { ...DEFAULT_AI_SETTINGS };
-  }
-};
 
 const App: React.FC = () => {
   const [initialWorkspace] = useState(loadWorkspace);
@@ -46,18 +36,13 @@ const App: React.FC = () => {
   const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bookConfig, setBookConfig] = useState<BookConfig>(initialWorkspace.bookConfig);
-  const [aiSettings, setAISettings] = useState<AISettings>(loadAISettings);
-  const [isAISettingsOpen, setIsAISettingsOpen] = useState(false);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    try { localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(aiSettings)); }
-    catch (error) { console.warn('AI settings could not be saved in this browser profile:', error); }
-  }, [aiSettings]);
+
 
   useEffect(() => {
     if (!book) {
@@ -84,8 +69,7 @@ const App: React.FC = () => {
       setBook(null);
       setStatus(GenerationState.GENERATING_TOC);
       const activeConfig = { ...bookConfig };
-      const activeAISettings = { ...aiSettings };
-      const structure = await generateBookStructure(topic, activeConfig, controller.signal, activeAISettings);
+      const structure = await generateBookStructure(topic, activeConfig, controller.signal);
       if (stopWritingRef.current) return;
       setLanguage(structure.language || 'English');
       
@@ -116,8 +100,7 @@ const App: React.FC = () => {
           prevSummary,
           activeConfig,
           controller.signal,
-          (length) => setCurrentChapterChars(length),
-          activeAISettings
+          (length) => setCurrentChapterChars(length)
         );
         
         if (stopWritingRef.current) break;
@@ -324,7 +307,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
           aria-label="Open AetherScribe project"
         />
         <div className="flex items-center gap-4">
-          <Button type="button" variant="secondary" onClick={() => setIsAISettingsOpen(true)} title="Configure AI provider and API key">AI Settings</Button>
+          <span title="AI requests are securely processed by the Render backend." className="hidden sm:inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300">Render AI Backend</span>
           {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
@@ -388,12 +371,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
         onClose={() => setIsConfigOpen(false)}
       />
 
-      <AISettingsDrawer
-        isOpen={isAISettingsOpen}
-        config={aiSettings}
-        onChange={setAISettings}
-        onClose={() => setIsAISettingsOpen(false)}
-      />
+
 
       {/* Main Viewport */}
       <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
