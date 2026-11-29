@@ -13,11 +13,12 @@ const loadWorkspace = () => {
   try {
     const raw = localStorage.getItem(WORKSPACE_KEY);
     if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, status: GenerationState.IDLE };
-    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig; status?: GenerationState };
+    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig; language?: string; status?: GenerationState };
     return {
       topic: typeof saved.topic === 'string' ? saved.topic : '',
       book: saved.book && typeof saved.book.title === 'string' ? saved.book : null,
       bookConfig: saved.bookConfig ? { ...DEFAULT_BOOK_CONFIG, ...saved.bookConfig } : { ...DEFAULT_BOOK_CONFIG },
+      language: typeof saved.language === 'string' ? saved.language : 'English',
       status: saved.status === GenerationState.COMPLETED ? GenerationState.COMPLETED : (saved.book ? GenerationState.STOPPED : GenerationState.IDLE),
     };
   } catch {
@@ -31,7 +32,7 @@ const App: React.FC = () => {
   const [topic, setTopic] = useState(initialWorkspace.topic);
   const [status, setStatus] = useState<GenerationState>(initialWorkspace.status);
   const [book, setBook] = useState<Book | null>(initialWorkspace.book);
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguage] = useState(initialWorkspace.language || 'English');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [currentChapterChars, setCurrentChapterChars] = useState(0);
     const [showPrintTip, setShowPrintTip] = useState(false);
@@ -52,14 +53,14 @@ const App: React.FC = () => {
       return;
     }
     const timer = window.setTimeout(() => {
-      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, status, savedAt: new Date().toISOString() })); }
+      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, language, status, savedAt: new Date().toISOString() })); }
       catch (error) { console.warn('Workspace autosave unavailable:', error); }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [book, topic, bookConfig, status]);
+  }, [book, topic, bookConfig, language, status]);
 
   const startWriting = async () => {
-    if (!topic.trim()) return;
+    if (!topic.trim() && !book) return;
     if (!apiKey.trim()) { setIsGeminiKeyOpen(true); setErrorMessage('Add your Gemini API key before generating a book.'); return; }
     setIsConfigOpen(false);
     stopWritingRef.current = false;
@@ -67,73 +68,102 @@ const App: React.FC = () => {
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    
+
     try {
-      setBook(null);
-      setStatus(GenerationState.GENERATING_TOC);
-      const activeConfig = { ...bookConfig };
-      const structure = await generateBookStructure(topic, activeConfig, controller.signal, apiKey);
-      if (stopWritingRef.current) return;
-      setLanguage(structure.language || 'English');
-      
-      const newBook: Book = {
-        title: structure.title,
-        author: structure.author,
-        genre: structure.genre,
-        tableOfContents: structure.tableOfContents,
-        chapters: [],
-        config: activeConfig
-      };
-      
-      setBook(newBook);
+      let activeBook = book;
+      let activeLanguage = language;
+      const activeConfig = { ...(activeBook?.config ?? bookConfig) };
+
+      if (!activeBook) {
+        setStatus(GenerationState.GENERATING_TOC);
+        const structure = await generateBookStructure(topic, activeConfig, controller.signal, apiKey);
+        if (stopWritingRef.current) return;
+        activeLanguage = structure.language || 'English';
+        setLanguage(activeLanguage);
+        activeBook = {
+          title: structure.title,
+          author: structure.author,
+          genre: structure.genre,
+          tableOfContents: structure.tableOfContents,
+          chapters: [],
+          config: activeConfig
+        };
+        setBook(activeBook);
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage,
+            status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (error) { console.warn('Workspace checkpoint unavailable:', error); }
+      }
+
       setStatus(GenerationState.GENERATING_CONTENT);
-      
-      let prevSummary = '';
-      const completedChapters: Chapter[] = [];
+      const completedChapters = [...activeBook.chapters];
+      let prevSummary = completedChapters.length
+        ? (completedChapters[completedChapters.length - 1].summary || '')
+        : '';
 
-      for (const chapterTitle of structure.tableOfContents) {
+      for (let index = completedChapters.length; index < activeBook.tableOfContents.length; index++) {
         if (stopWritingRef.current) break;
-
+        const chapterTitle = activeBook.tableOfContents[index];
         setCurrentGeneratingChapter(chapterTitle);
         setCurrentChapterChars(0);
+
         const { content, summary } = await generateChapterContent(
-          structure.title, 
-          chapterTitle, 
-          structure.language || 'English', 
+          activeBook.title,
+          chapterTitle,
+          activeLanguage || 'English',
           prevSummary,
           activeConfig,
           controller.signal,
           (length) => setCurrentChapterChars(length),
           apiKey
         );
-        
-        if (stopWritingRef.current) break;
 
+        if (stopWritingRef.current) break;
         const newChapter: Chapter = {
           id: Math.random().toString(36).substr(2, 9),
           title: chapterTitle,
           content: normalizeManuscriptText(content),
-          summary: summary
+          summary
         };
-        
         completedChapters.push(newChapter);
         prevSummary = summary;
-        
-        setBook(prev => prev ? { ...prev, chapters: [...completedChapters] } : null);
+        const checkpointBook = { ...activeBook, chapters: [...completedChapters] };
+        activeBook = checkpointBook;
+        setBook(checkpointBook);
+        // Persist every completed chapter immediately, not just on the debounced autosave.
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: checkpointBook, bookConfig: activeConfig, language: activeLanguage,
+            status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (error) { console.warn('Chapter checkpoint unavailable:', error); }
       }
-      
+
       if (!stopWritingRef.current) {
-        setStatus(GenerationState.COMPLETED);
+        const isComplete = completedChapters.length >= activeBook.tableOfContents.length;
+        setStatus(isComplete ? GenerationState.COMPLETED : GenerationState.STOPPED);
         setCurrentGeneratingChapter(null);
       }
     } catch (error) {
-      if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) {
-        return;
-      }
+      if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
       console.error("Error during book generation:", error);
       setErrorMessage(error instanceof Error ? error.message : 'Unable to generate book content.');
       setCurrentGeneratingChapter(null);
       setStatus(GenerationState.ERROR);
+      // Keep all completed chapters and checkpoint them so Continue Writing can resume safely.
+      setBook((current) => {
+        if (current) {
+          try {
+            localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+              topic, book: current, bookConfig: current.config ?? bookConfig, language,
+              status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+            }));
+          } catch (saveError) { console.warn('Error checkpoint unavailable:', saveError); }
+        }
+        return current;
+      });
     }
   };
 
