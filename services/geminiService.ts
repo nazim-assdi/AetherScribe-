@@ -33,13 +33,15 @@ async function parseErrorResponse(response: Response): Promise<string> {
 export const generateBookStructure = async (
   topic: string,
   config?: Partial<BookConfig>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  apiKey?: string
 ): Promise<BookStructureResponse> => {
   const response = await fetch(apiUrl("/api/book/structure"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       topic,
+      apiKey,
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
@@ -59,14 +61,16 @@ export const generateChapterContent = async (
   prevSummary?: string,
   config?: Partial<BookConfig>,
   signal?: AbortSignal,
-  onProgress?: (length: number) => void
+  onProgress?: (length: number) => void,
+  apiKey?: string
 ): Promise<ChapterContentResponse> => {
   const response = await fetch(apiUrl("/api/book/chapter"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      apiKey,
       bookTitle,
-      chapterTitle,
+      chapterTitle:
       language,
       prevSummary,
       tone: config?.tone,
