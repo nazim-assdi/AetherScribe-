@@ -37,20 +37,3 @@ export enum GenerationState {
   STOPPED = 'STOPPED',
   ERROR = 'ERROR'
 }
-
-
-export type AIProvider = 'gemini' | 'openai-compatible';
-
-export interface AISettings {
-  provider: AIProvider;
-  apiKey: string;
-  model: string;
-  baseUrl: string;
-}
-
-export const DEFAULT_AI_SETTINGS: AISettings = {
-  provider: 'gemini',
-  apiKey: '',
-  model: 'gemini-2.5-flash',
-  baseUrl: 'https://openrouter.ai/api/v1',
-};
