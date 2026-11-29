@@ -1,24 +1,42 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
 import { generateBookStructure, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 
+const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
+
+const loadWorkspace = () => {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_KEY);
+    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG } };
+    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig };
+    return {
+      topic: typeof saved.topic === 'string' ? saved.topic : '',
+      book: saved.book && typeof saved.book.title === 'string' ? saved.book : null,
+      bookConfig: saved.bookConfig ? { ...DEFAULT_BOOK_CONFIG, ...saved.bookConfig } : { ...DEFAULT_BOOK_CONFIG },
+    };
+  } catch {
+    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG } };
+  }
+};
+
 const App: React.FC = () => {
-  const [topic, setTopic] = useState('');
-  const [status, setStatus] = useState<GenerationState>(GenerationState.IDLE);
-  const [book, setBook] = useState<Book | null>(null);
+  const [initialWorkspace] = useState(loadWorkspace);
+  const [topic, setTopic] = useState(initialWorkspace.topic);
+  const [status, setStatus] = useState<GenerationState>(initialWorkspace.book ? GenerationState.COMPLETED : GenerationState.IDLE);
+  const [book, setBook] = useState<Book | null>(initialWorkspace.book);
   const [language, setLanguage] = useState('English');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
   const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [bookConfig, setBookConfig] = useState<BookConfig>(DEFAULT_BOOK_CONFIG);
+  const [bookConfig, setBookConfig] = useState<BookConfig>(initialWorkspace.bookConfig);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const bookRef = useRef<HTMLDivElement>(null);
+  const bookRef = useRef<HTMLDivElement>(null);\n\n  useEffect(() => {\n    if (!book) {\n      localStorage.removeItem(WORKSPACE_KEY);\n      return;\n    }\n    const timer = window.setTimeout(() => {\n      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, savedAt: new Date().toISOString() })); }\n      catch (error) { console.warn('Workspace autosave unavailable:', error); }\n    }, 350);\n    return () => window.clearTimeout(timer);\n  }, [book, topic, bookConfig]);
 
   const startWriting = async () => {
     if (!topic.trim()) return;
@@ -155,6 +173,30 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
     });
   };
 
+  const downloadFile = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const saveProject = () => {
+    if (!book) return;
+    const project = { format: 'AetherScribeProject', version: 1, exportedAt: new Date().toISOString(), topic, bookConfig, book };
+    downloadFile(JSON.stringify(project, null, 2), `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\\s+/g, '_') || 'AetherScribe'}_Project.aetherscribe.json`, 'application/json');
+  };
+
+  const exportMarkdown = () => {
+    if (!book) return;
+    const markdown = `# ${book.title}\n\n**By ${book.author}**  \n*Genre: ${book.genre}*\n\n## Table of Contents\n\n${book.tableOfContents.map((title, i) => `${i + 1}. ${title}`).join('\\n')}\n\n${book.chapters.map((chapter, i) => `## Chapter ${i + 1}: ${chapter.title}\n\n${chapter.content}`).join('\\n\\n')}\n\n---\n*Created with AetherScribe*\n`;
+    downloadFile(markdown, `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\\s+/g, '_') || 'Manuscript'}.md`, 'text/markdown;charset=utf-8');
+  };
+
   const reset = () => {
     if (status === GenerationState.GENERATING_CONTENT || status === GenerationState.GENERATING_TOC) {
       stopWritingRef.current = true;
@@ -206,7 +248,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
         </div>
         
         <div className="flex items-center gap-4">
-          {(status === GenerationState.COMPLETED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
+          {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
                 <Button onClick={stopWriting} variant="secondary" className="border-red-500/30 text-red-400 hover:bg-red-500/10">
@@ -215,7 +257,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
               ) : (
                 <Button onClick={reset} variant="secondary">New</Button>
               )}
-              <Button onClick={downloadAsText} variant="secondary" title="Download as .txt">
+              <Button onClick={saveProject} variant="secondary" title="Save editable project file">Project</Button>\n              <Button onClick={exportMarkdown} variant="secondary" title="Export manuscript as Markdown">Markdown</Button>\n              <Button onClick={downloadAsText} variant="secondary" title="Download as .txt">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
                 </svg>
@@ -358,14 +400,14 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                        Manuscript Ready
                     </p>
                     <p className="text-zinc-500 text-xs leading-relaxed">
-                       আপনার বইটি সম্পূর্ণ হয়েছে। PDF আকারে সেভ করতে "PDF / Print" বাটনে ক্লিক করুন।
+                       আপনার বইটি সম্পূর্ণ হয়েছে। Project, Markdown, Text অথবা PDF হিসেবে সংরক্ষণ করুন।
                     </p>
                   </div>
                 )}
 
                 {status === GenerationState.ERROR && (
                   <div className="mt-10 p-5 bg-red-500/5 border border-red-500/20 rounded-2xl animate-in zoom-in-95 duration-300">
-                    <p className="text-red-400 text-sm font-black mb-2">Generation Stopped</p>
+                    <p className="text-red-400 text-sm font-black mb-2">{status === GenerationState.STOPPED ? 'Writing Paused' : 'Generation Error'}</p>
                     <p className="text-zinc-400 text-xs leading-relaxed mb-4">
                       {errorMessage || 'An error occurred while generating the book.'}
                     </p>
@@ -447,7 +489,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                         
                         {/* On-screen page number for preview */}
                         <div className="no-print mt-24 pt-8 border-t border-zinc-100 text-center text-zinc-300 text-sm italic font-serif">
-                          — {idx + 3} —
+                          — Chapter {idx + 1} —
                         </div>
                       </div>
                     ))}
