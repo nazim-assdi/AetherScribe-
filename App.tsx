@@ -29,6 +29,7 @@ const App: React.FC = () => {
   const [book, setBook] = useState<Book | null>(initialWorkspace.book);
   const [language, setLanguage] = useState('English');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
+  const [currentChapterChars, setCurrentChapterChars] = useState(0);
   const [isCopied, setIsCopied] = useState(false);
   const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -74,13 +75,15 @@ const App: React.FC = () => {
         if (stopWritingRef.current) break;
 
         setCurrentGeneratingChapter(chapterTitle);
+        setCurrentChapterChars(0);
         const { content, summary } = await generateChapterContent(
           structure.title, 
           chapterTitle, 
           structure.language || 'English', 
           prevSummary,
           activeConfig,
-          controller.signal
+          controller.signal,
+          (length) => setCurrentChapterChars(length)
         );
         
         if (stopWritingRef.current) break;
@@ -388,6 +391,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <div className="mt-12 p-5 bg-indigo-600/5 rounded-2xl border border-indigo-500/10 animate-pulse">
                     <p className="text-[9px] text-indigo-400 uppercase font-black tracking-widest mb-2">Ink on Page</p>
                     <p className="text-sm text-zinc-200 font-serif italic truncate">"{currentGeneratingChapter}"</p>
+                    <p className="text-xs text-indigo-300 mt-2 tabular-nums">Receiving model output · {currentChapterChars.toLocaleString()} chars</p>
                   </div>
                 )}
 
