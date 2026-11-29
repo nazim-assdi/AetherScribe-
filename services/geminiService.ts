@@ -1,10 +1,12 @@
 import { BookConfig } from "../types";
 
 // API origin. Each user supplies their own Gemini key.
-const isLocalWebDev =
+// Use the bundled local API in the Windows desktop app and local development.
+ // Electron serves both the UI and API from 127.0.0.1:4179; Vite uses port 3000.
+const isLocalApp =
   (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
-  window.location.port === "3000";
-const API_BASE_URL = isLocalWebDev ? "" : "https://aetherscribe-api-srai.onrender.com";
+  (window.location.port === "3000" || window.location.port === "4179");
+const API_BASE_URL = isLocalApp ? "" : "https://aetherscribe-api-srai.onrender.com";
 const apiUrl = (path: string) => API_BASE_URL + path;
 
 export const testGeminiApiKey = async (apiKey: string): Promise<void> => {
