@@ -10,22 +10,23 @@ const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
 const loadWorkspace = () => {
   try {
     const raw = localStorage.getItem(WORKSPACE_KEY);
-    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG } };
-    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig };
+    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, status: GenerationState.IDLE };
+    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig; status?: GenerationState };
     return {
       topic: typeof saved.topic === 'string' ? saved.topic : '',
       book: saved.book && typeof saved.book.title === 'string' ? saved.book : null,
       bookConfig: saved.bookConfig ? { ...DEFAULT_BOOK_CONFIG, ...saved.bookConfig } : { ...DEFAULT_BOOK_CONFIG },
+      status: saved.status === GenerationState.COMPLETED ? GenerationState.COMPLETED : (saved.book ? GenerationState.STOPPED : GenerationState.IDLE),
     };
   } catch {
-    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG } };
+    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, status: GenerationState.IDLE };
   }
 };
 
 const App: React.FC = () => {
   const [initialWorkspace] = useState(loadWorkspace);
   const [topic, setTopic] = useState(initialWorkspace.topic);
-  const [status, setStatus] = useState<GenerationState>(initialWorkspace.book ? GenerationState.COMPLETED : GenerationState.IDLE);
+  const [status, setStatus] = useState<GenerationState>(initialWorkspace.status);
   const [book, setBook] = useState<Book | null>(initialWorkspace.book);
   const [language, setLanguage] = useState('English');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
@@ -45,11 +46,11 @@ const App: React.FC = () => {
       return;
     }
     const timer = window.setTimeout(() => {
-      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, savedAt: new Date().toISOString() })); }
+      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, status, savedAt: new Date().toISOString() })); }
       catch (error) { console.warn('Workspace autosave unavailable:', error); }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [book, topic, bookConfig]);
+  }, [book, topic, bookConfig, status]);
 
   const startWriting = async () => {
     if (!topic.trim()) return;
