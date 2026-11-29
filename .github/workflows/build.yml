@@ -12,28 +12,8 @@ jobs:
   windows-installer:
     runs-on: windows-latest
     steps:
-      - name: Checkout build sources only
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            .github/workflows/build.yml
-            .env.example
-            .gitignore
-            App.tsx
-            README.md
-            components/Button.tsx
-            components/ConfigDrawer.tsx
-            electron/main.cjs
-            index.html
-            index.tsx
-            metadata.json
-            package.json
-            server.ts
-            services/geminiService.ts
-            tsconfig.json
-            types.ts
-            vite.config.ts
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
