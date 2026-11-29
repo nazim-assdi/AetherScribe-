@@ -48,6 +48,9 @@ class HttpError extends Error {
 
 function resolveAISettings(raw: unknown): ResolvedAISettings {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (input.provider !== undefined && input.provider !== "gemini" && input.provider !== "openai-compatible") {
+    throw new HttpError(400, "Choose a supported AI provider in AI Settings.");
+  }
   const provider = input.provider === "openai-compatible" ? "openai-compatible" : "gemini";
   const apiKey = typeof input.apiKey === "string" && input.apiKey.trim()
     ? input.apiKey.trim().slice(0, 500)
@@ -75,10 +78,14 @@ function resolveAISettings(raw: unknown): ResolvedAISettings {
   } catch {
     throw new HttpError(400, "The API Base URL is not a valid URL.");
   }
-  const isLocalHttp = parsedUrl.protocol === "http:" &&
+  const appIsLocal = process.env.NODE_ENV !== "production" || ["127.0.0.1", "::1", "localhost"].includes(process.env.HOST || "");
+  const isLocalHttp = parsedUrl.protocol === "http:" && appIsLocal &&
     ["localhost", "127.0.0.1", "::1"].includes(parsedUrl.hostname);
   if (parsedUrl.protocol !== "https:" && !isLocalHttp) {
     throw new HttpError(400, "Hosted AI providers must use HTTPS. HTTP is allowed only for localhost model servers.");
+  }
+  if (parsedUrl.search || parsedUrl.hash) {
+    throw new HttpError(400, "The API Base URL must not contain query parameters or a URL fragment.");
   }
   if (parsedUrl.username || parsedUrl.password) {
     throw new HttpError(400, "Do not put credentials inside the API Base URL. Use the API Key field.");
