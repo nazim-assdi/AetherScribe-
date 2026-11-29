@@ -50,7 +50,7 @@ async function generateProviderText(
     model: settings.model,
     contents: prompt,
     config: {
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
       responseMimeType: "application/json",
       ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
     },
@@ -367,7 +367,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "${tone}" tone.
   - If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).
   - Show, don't just tell.
-  - Length: Aim for 700–800 words. Keep the chapter substantial, focused, and free of repetition.
+  - Length: Minimum 1000 words. Develop the chapter fully with meaningful detail, strong narrative progression, and no filler.
   - Structure with varied paragraph lengths.
   
   ${prevSummary ? `Continuity from previous events: ${prevSummary}` : ""}
@@ -405,8 +405,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
         model: aiSettings.model,
         contents: prompt,
         config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          maxOutputTokens: 4096,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
