@@ -13,7 +13,7 @@ if (!process.env.GEMINI_API_KEY) {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_NAME = "gemini-4-hydrogen";
+const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -401,7 +401,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, "dist");
+    const distDir = path.resolve(process.cwd(), "dist");
     app.use(express.static(distDir));
     app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, "index.html"));
