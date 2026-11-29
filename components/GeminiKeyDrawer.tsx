@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 interface GeminiKeyDrawerProps {
   isOpen: boolean;
   apiKey: string;
-  onSave: (value: string) => void;
+  onSave: (value: string) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -11,22 +11,37 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
   const [draft, setDraft] = useState(apiKey);
   const [visible, setVisible] = useState(false);
   const [editing, setEditing] = useState(!apiKey);
+  const [saving, setSaving] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (isOpen) {
       setDraft(apiKey);
       setVisible(false);
       setEditing(!apiKey);
+      setValidationError(null);
     }
   }, [isOpen, apiKey]);
 
   if (!isOpen) return null;
 
-  const save = () => {
-    if (!draft.trim()) return;
-    onSave(draft.trim());
-    setEditing(false);
-    setVisible(false);
+  const save = async () => {
+    if (!draft.trim() || saving) return;
+    setSaving(true);
+    setValidationError(null);
+    try {
+      const error = await onSave(draft.trim());
+      if (error) {
+        setValidationError(error);
+        return;
+      }
+      setEditing(false);
+      setVisible(false);
+    } catch (error) {
+      setValidationError(error instanceof Error ? error.message : "Could not validate this API key.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -46,7 +61,7 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
 
         {apiKey && !editing ? (
           <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-5">
-            <p className="mb-2 text-sm font-semibold text-emerald-300">API key saved</p>
+            <p className="mb-2 text-sm font-semibold text-emerald-300">API key active</p>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm tracking-widest text-zinc-300">••••••••••••••••••••••••</code>
               <button type="button" onClick={() => { setDraft(''); setEditing(true); }} className="rounded-lg border border-zinc-700 px-3 py-3 text-xs font-bold text-zinc-200 hover:bg-zinc-800">Change</button>
@@ -60,7 +75,8 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
               <input id="gemini-api-key" type={visible ? 'text' : 'password'} autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="AIza..." className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-white outline-none focus:border-indigo-500" />
               <button type="button" onClick={() => setVisible((value) => !value)} className="rounded-xl border border-zinc-700 px-3 text-xs font-semibold text-zinc-300">{visible ? 'Hide' : 'Show'}</button>
             </div>
-            <button type="button" disabled={draft.trim().length < 20} onClick={save} className="mt-4 w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">Save API Key</button>
+            {validationError && <p role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs leading-relaxed text-red-300">{validationError}</p>}
+            <button type="button" disabled={draft.trim().length < 20 || saving} onClick={save} className="mt-4 w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">{saving ? 'Verifying Gemini API Key…' : 'Verify & Save API Key'}</button>
           </div>
         )}
 
