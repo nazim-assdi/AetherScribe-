@@ -54,7 +54,8 @@ export const generateChapterContent = async (
   language: string,
   prevSummary?: string,
   config?: Partial<BookConfig>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onProgress?: (length: number) => void
 ): Promise<ChapterContentResponse> => {
   const response = await fetch("/api/book/chapter", {
     method: "POST",
@@ -105,6 +106,9 @@ export const generateChapterContent = async (
           | { type: "result"; data: ChapterContentResponse }
           | { type: "error"; error: string };
 
+        if (payload.type === "progress") {
+          onProgress?.(payload.length);
+        }
         if (payload.type === "error") {
           throw new Error(payload.error || "Chapter generation failed.");
         }
