@@ -155,7 +155,7 @@ const App: React.FC = () => {
 
   const normalizeManuscriptText = (value: string) => value
     .replace(/\\r\\n/g, '\n')
-    .replace(/\\n|\\/n/g, '\n')
+    .replace(/\\n|\/n/g, '\n')
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
