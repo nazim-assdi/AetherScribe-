@@ -1,7 +1,10 @@
 import { BookConfig } from "../types";
 
 // Public API origin only. The Gemini secret remains in Render Environment Variables.
-const API_BASE_URL = "https://aetherscribe-api-srai.onrender.com";
+const isLocalWebDev =
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+  window.location.port === "3000";
+const API_BASE_URL = isLocalWebDev ? "" : "https://aetherscribe-api-srai.onrender.com";
 const apiUrl = (path: string) => API_BASE_URL + path;
 
 export interface BookStructureResponse {
