@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.js",
-    "build:desktop": "npm run build && npm run build:server && electron-builder --win nsis",
+    "build:desktop": "npm run build && npm run build:server && electron-builder --win nsis --publish never",
     "desktop:dev": "electron ."
   },
   "dependencies": {
