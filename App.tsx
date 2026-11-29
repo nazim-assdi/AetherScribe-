@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
-import { generateBookStructure, generateChapterContent } from './services/geminiService';
+import { generateBookStructure, generateChapterContent, testGeminiApiKey } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 import GeminiKeyDrawer from './components/GeminiKeyDrawer';
@@ -370,7 +370,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
       </nav>
 
       {/* Configuration Slide-Over Drawer */}
-      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKey={apiKey} onSave={(value) => { const clean = value.trim(); setApiKey(clean); if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean); else localStorage.removeItem(GEMINI_KEY_STORAGE); }} onClose={() => setIsGeminiKeyOpen(false)} />
+      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKey={apiKey} onSave={async (value) => { const clean = value.trim(); try { await testGeminiApiKey(clean); setApiKey(clean); localStorage.setItem(GEMINI_KEY_STORAGE, clean); return null; } catch (error) { return error instanceof Error ? error.message : 'Gemini API key verification failed.'; } }} onClose={() => setIsGeminiKeyOpen(false)} />
       <ConfigDrawer
         isOpen={isConfigOpen}
         config={bookConfig}
