@@ -73,3 +73,10 @@ Visit `/api/health` while the server is running. It reports service status, mode
 ## Build automation
 
 GitHub Actions builds the web bundle and Windows x64 installer and publishes the installer as a workflow artifact.
+
+
+## Configure your AI model in the app
+
+Open **AI Settings** from the top bar. Choose **Google Gemini** or **OpenAI-compatible API**, enter the API key and exact model ID, then use **Test Connection** before saving. For OpenAI-compatible services, also enter the provider's API base URL (for example, the provider's documented `/v1` endpoint). The same settings are used for the outline and every chapter.
+
+The API key is stored in the app's local browser profile and is not included in AetherScribe project exports. Browser local storage is not an encrypted password vault; avoid using this feature on shared computers. For a hosted, public multi-user site, use server-side secret management and user authentication rather than asking every visitor to enter a shared server key.
