@@ -1,4 +1,4 @@
-import { BookConfig } from "../types";
+import { AISettings, BookConfig } from "../types";
 
 export interface BookStructureResponse {
   title: string;
@@ -26,7 +26,8 @@ async function parseErrorResponse(response: Response): Promise<string> {
 export const generateBookStructure = async (
   topic: string,
   config?: Partial<BookConfig>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  aiSettings?: AISettings
 ): Promise<BookStructureResponse> => {
   const response = await fetch("/api/book/structure", {
     method: "POST",
@@ -37,6 +38,7 @@ export const generateBookStructure = async (
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
       customNote: config?.customNote,
+      aiSettings,
     }),
     signal,
   });
@@ -55,7 +57,8 @@ export const generateChapterContent = async (
   prevSummary?: string,
   config?: Partial<BookConfig>,
   signal?: AbortSignal,
-  onProgress?: (length: number) => void
+  onProgress?: (length: number) => void,
+  aiSettings?: AISettings
 ): Promise<ChapterContentResponse> => {
   const response = await fetch("/api/book/chapter", {
     method: "POST",
@@ -68,6 +71,7 @@ export const generateChapterContent = async (
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       customNote: config?.customNote,
+      aiSettings,
     }),
     signal,
   });
@@ -124,4 +128,17 @@ export const generateChapterContent = async (
   }
 
   return finalResult;
+};
+
+
+export const testAIConnection = async (aiSettings: AISettings): Promise<{ model: string; message: string }> => {
+  const response = await fetch("/api/ai/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ aiSettings }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorResponse(response));
+  }
+  return (await response.json()) as { model: string; message: string };
 };
