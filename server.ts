@@ -456,11 +456,11 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
         const raw = await generateProviderText(aiSettings, prompt);
         const parsed = parseModelJson<{ content: string; summary: string }>(raw);
         if (!parsed.content || !parsed.summary) throw new HttpError(502, "The model response did not include chapter content and continuity summary.");
-        res.write(`data: ${JSON.stringify({ type: "progress", length: parsed.content.length })}\\n\\n`);
-        res.write(`data: ${JSON.stringify({ type: "result", data: parsed })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ type: "progress", length: parsed.content.length })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: "result", data: parsed })}\n\n`);
         res.end();
       } catch (error) {
-        res.write(`data: ${JSON.stringify({ type: "error", error: extractErrorMessage(error) })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ type: "error", error: extractErrorMessage(error) })}\n\n`);
         res.end();
       }
       return;
