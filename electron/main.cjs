@@ -24,6 +24,7 @@ async function createWindow() {
   process.env.NODE_ENV = 'production';
   process.env.AETHERSCRIBE_DIST_DIR = path.join(app.getAppPath(), 'dist');
   process.env.PORT = '4179';
+  process.env.HOST = '127.0.0.1';
   const serverPath = path.join(app.getAppPath(), 'dist-server', 'server.js');
   await import(pathToFileURL(serverPath).href);
   await waitForServer('http://127.0.0.1:4179/api/health');
