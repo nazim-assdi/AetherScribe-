@@ -226,9 +226,10 @@ const App: React.FC = () => {
       }
     } catch (error) {
       if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
-      console.error("Error during book generation:", error);
       const rawMessage = error instanceof Error ? error.message : 'Unable to generate book content.';
-      setErrorMessage(apiKey ? rawMessage.split(apiKey).join('[hidden]') : rawMessage);
+      const safeMessage = apiKey ? rawMessage.split(apiKey).join('[hidden]') : rawMessage;
+      console.error("Error during book generation:", safeMessage);
+      setErrorMessage(safeMessage);
       setCurrentGeneratingChapter(null);
       setStatus(GenerationState.ERROR);
       // Keep the active chapter draft and completed chapters for exact in-chapter resume.

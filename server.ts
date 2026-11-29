@@ -327,6 +327,13 @@ Output valid JSON only. All content must be in the detected language.`;
   }
 });
 
+function joinChapterContinuation(saved: string, continuation: string): string {
+  if (!saved) return continuation.trimStart();
+  if (!continuation) return saved;
+  const needsSpace = !/\s$/.test(saved) && !/^[\s,.;:!?)]/.test(continuation);
+  return saved + (needsSpace ? " " : "") + continuation;
+}
+
 app.post("/api/book/chapter", async (req: Request, res: Response) => {
   let headersSent = false;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -430,7 +437,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       const now = Date.now();
 
       if (now - lastProgressAt >= 350) {
-        const combinedContent = [partialContent.trim(), generatedChapterText.trim()].filter(Boolean).join("\n\n");
+        const combinedContent = joinChapterContinuation(partialContent, generatedChapterText);
         res.write("data: " + JSON.stringify({ type: "progress", content: combinedContent, length: combinedContent.length }) + "\n\n");
         lastProgressAt = now;
       }
@@ -449,7 +456,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const markerIndex = generatedText.indexOf(summaryMarker);
     const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
     const summary = markerIndex >= 0 ? generatedText.slice(markerIndex + summaryMarker.length).trim() : "";
-    const content = [partialContent.trim(), generatedChapterText.trim()].filter(Boolean).join("\n\n").trim();
+    const content = joinChapterContinuation(partialContent, generatedChapterText).trim();
 
     if (!content) {
       res.write("data: " + JSON.stringify({ type: "error", error: "Empty response received from model." }) + "\n\n");
