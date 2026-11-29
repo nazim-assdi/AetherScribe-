@@ -40,6 +40,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Type-check
+        run: npm run lint
       - name: Build web and desktop installer
         run: npm run build:desktop
       - name: Upload Windows installer
