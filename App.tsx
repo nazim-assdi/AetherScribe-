@@ -237,6 +237,7 @@ const App: React.FC = () => {
                 </Button>
               ) : (
                 <Button onClick={reset} variant="secondary">New</Button>
+              )}
               <Button onClick={downloadAsDoc} variant="secondary" title="Export professionally formatted Word document">Word DOC</Button>
               <Button onClick={handlePrint} variant="primary" className="px-6">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
