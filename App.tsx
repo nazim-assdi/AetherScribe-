@@ -212,6 +212,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
     const file = event.target.files?.[0];
     if (!file) return;
     try {
+      stopWritingRef.current = true;
+      abortControllerRef.current?.abort();
       const imported = JSON.parse(await file.text()) as {
         format?: string;
         version?: number;
