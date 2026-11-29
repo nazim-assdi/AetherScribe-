@@ -99,9 +99,14 @@ function extractErrorStatus(error: unknown): number {
   return 500;
 }
 
+function redactSecrets(value: string): string {
+  return value
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
+    .replace(/([?&]key=)[^&\s]+/gi, "$1[redacted]");
+}
+
 function extractErrorMessage(error: unknown): string {
-  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
-  const raw = rawMessage.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/([?&]key=)[^&\\s]+/gi, "$1[redacted]");
+  const raw = redactSecrets(error instanceof Error ? error.message : String(error ?? ""));
   const status = extractErrorStatus(error);
 
   if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
@@ -111,20 +116,19 @@ function extractErrorMessage(error: unknown): string {
     return "Gemini rejected this API key. Check that it was created in Google AI Studio and that the Gemini API is enabled for its Google Cloud project.";
   }
 
-  // Unwrap nested JSON error messages returned by the SDK if present
   try {
     const outer = JSON.parse(raw) as { error?: { message?: string } };
     const innerRaw = outer?.error?.message;
     if (typeof innerRaw === "string") {
       try {
         const inner = JSON.parse(innerRaw) as { error?: { message?: string } };
-        if (inner?.error?.message) return inner.error.message;
+        if (inner?.error?.message) return redactSecrets(inner.error.message);
       } catch {
-        return innerRaw;
+        return redactSecrets(innerRaw);
       }
     }
   } catch {
-    // Not a JSON-wrapped error string
+    // Not a JSON-wrapped error string.
   }
 
   return raw || "An unexpected error occurred while communicating with Gemini.";
