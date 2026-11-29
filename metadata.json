@@ -1,0 +1,8 @@
+{
+  "name": "AetherScribe - Professional AI Book Writer",
+  "description": "An advanced AI-powered book writing platform that creates human-like literary works with professional layouts, beautiful typography, and print-ready formatting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
