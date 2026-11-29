@@ -486,9 +486,16 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                           </div>
                         </div>
                         <div className="chapter-body space-y-10 leading-[2.1] text-xl book-font whitespace-pre-wrap">
-                          <div className="first-letter:text-8xl first-letter:font-bold first-letter:float-left first-letter:mr-4 first-letter:mt-3 first-letter:title-font first-letter:text-zinc-900 first-letter:leading-none">
-                            {chapter.content}
-                          </div>
+                          <textarea
+                            aria-label={`Edit chapter ${idx + 1}: ${chapter.title}`}
+                            value={chapter.content}
+                            rows={Math.max(20, Math.min(80, chapter.content.split('\\n').length + 2))}
+                            onChange={(event) => setBook((current) => current ? {
+                              ...current,
+                              chapters: current.chapters.map((item) => item.id === chapter.id ? { ...item, content: event.target.value } : item)
+                            } : current)}
+                            className="w-full min-h-[720px] resize-y bg-transparent border-0 rounded-lg p-2 text-xl leading-[2.1] text-zinc-900 book-font whitespace-pre-wrap focus:outline-none focus:ring-1 focus:ring-indigo-200"
+                          />
                         </div>
                         
                         {/* On-screen page number for preview */}
