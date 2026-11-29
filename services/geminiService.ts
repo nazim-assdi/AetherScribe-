@@ -1,11 +1,20 @@
 import { BookConfig } from "../types";
 
-// Public API origin only. The Gemini secret remains in Render Environment Variables.
+// API origin. Each user supplies their own Gemini key.
 const isLocalWebDev =
   (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
   window.location.port === "3000";
 const API_BASE_URL = isLocalWebDev ? "" : "https://aetherscribe-api-srai.onrender.com";
 const apiUrl = (path: string) => API_BASE_URL + path;
+
+export const testGeminiApiKey = async (apiKey: string): Promise<void> => {
+  const response = await fetch(apiUrl("/api/ai/test"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ apiKey }),
+  });
+  if (!response.ok) throw new Error(await parseErrorResponse(response));
+};
 
 export interface BookStructureResponse {
   title: string;
