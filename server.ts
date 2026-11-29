@@ -189,7 +189,7 @@ app.use("/api/", (req: Request, res: Response, next) => {
 });
 
 app.get("/api/health", (_req: Request, res: Response) => {
-  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyConfigured: false });
+  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyMode: "per-user" });
 });
 
 app.post("/api/ai/test", async (req: Request, res: Response) => {
