@@ -41,7 +41,7 @@ npm install
 npm run build:desktop
 ```
 
-The installer is written to `release/`. The current desktop target is Windows x64.
+The installer is written to `release/`. The current desktop target is Windows x64. GitHub Actions also uploads a web bundle containing the built frontend and Express server source.
 
 ## Configure the installed Windows app
 
