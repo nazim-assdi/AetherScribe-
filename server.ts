@@ -123,7 +123,36 @@ function parseModelJson<T>(raw: string): T {
 }
 
 const app = express();
-app.use(express.json({ limit: "2mb" }));
+app.disable("x-powered-by");
+app.use(express.json({ limit: "1mb" }));
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+app.use("/api/", (req: Request, res: Response, next) => {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  if (rateBuckets.size > 1000) {
+    for (const [ip, entry] of rateBuckets) {
+      if (entry.resetAt <= now) rateBuckets.delete(ip);
+    }
+  }
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    next();
+    return;
+  }
+  if (bucket.count >= 30) {
+    res.setHeader("Retry-After", Math.ceil((bucket.resetAt - now) / 1000));
+    res.status(429).json({ error: "Too many requests. Please wait a minute before trying again." });
+    return;
+  }
+  bucket.count += 1;
+  next();
+});
+
+app.get("/api/health", (_req: Request, res: Response) => {
+  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY) });
+});
 
 const ALLOWED_TONES = new Set([
   "Literary",
