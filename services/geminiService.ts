@@ -1,4 +1,8 @@
-import { AISettings, BookConfig } from "../types";
+import { BookConfig } from "../types";
+
+// Public API origin only. The Gemini secret remains in Render Environment Variables.
+const API_BASE_URL = "https://aetherscribe-api-srai.onrender.com";
+const apiUrl = (path: string) => API_BASE_URL + path;
 
 export interface BookStructureResponse {
   title: string;
@@ -18,18 +22,17 @@ async function parseErrorResponse(response: Response): Promise<string> {
     const data = (await response.json()) as { error?: string };
     if (data?.error) return data.error;
   } catch {
-    // Fallback to HTTP status text if body isn't JSON
+    // Fall back to the HTTP status when the response is not JSON.
   }
-  return `Request failed with status ${response.status}`;
+  return "Request failed with status " + response.status;
 }
 
 export const generateBookStructure = async (
   topic: string,
   config?: Partial<BookConfig>,
-  signal?: AbortSignal,
-  aiSettings?: AISettings
+  signal?: AbortSignal
 ): Promise<BookStructureResponse> => {
-  const response = await fetch("/api/book/structure", {
+  const response = await fetch(apiUrl("/api/book/structure"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -38,15 +41,11 @@ export const generateBookStructure = async (
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
       customNote: config?.customNote,
-      aiSettings,
     }),
     signal,
   });
 
-  if (!response.ok) {
-    throw new Error(await parseErrorResponse(response));
-  }
-
+  if (!response.ok) throw new Error(await parseErrorResponse(response));
   return (await response.json()) as BookStructureResponse;
 };
 
@@ -57,10 +56,9 @@ export const generateChapterContent = async (
   prevSummary?: string,
   config?: Partial<BookConfig>,
   signal?: AbortSignal,
-  onProgress?: (length: number) => void,
-  aiSettings?: AISettings
+  onProgress?: (length: number) => void
 ): Promise<ChapterContentResponse> => {
-  const response = await fetch("/api/book/chapter", {
+  const response = await fetch(apiUrl("/api/book/chapter"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -71,15 +69,11 @@ export const generateChapterContent = async (
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       customNote: config?.customNote,
-      aiSettings,
     }),
     signal,
   });
 
-  if (!response.ok) {
-    throw new Error(await parseErrorResponse(response));
-  }
-
+  if (!response.ok) throw new Error(await parseErrorResponse(response));
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream") || !response.body) {
     return (await response.json()) as ChapterContentResponse;
@@ -89,56 +83,31 @@ export const generateChapterContent = async (
   const decoder = new TextDecoder();
   let buffer = "";
   let finalResult: ChapterContentResponse | null = null;
+  const newline = String.fromCharCode(10);
 
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-
     buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n\n");
+    const events = buffer.split(newline + newline);
     buffer = events.pop() ?? "";
 
     for (const rawEvent of events) {
-      const lines = rawEvent.split("\n");
-      for (const line of lines) {
+      for (const line of rawEvent.split(newline)) {
         if (!line.startsWith("data:")) continue;
         const payloadStr = line.slice(5).trim();
         if (!payloadStr) continue;
-
         const payload = JSON.parse(payloadStr) as
           | { type: "progress"; length: number }
           | { type: "result"; data: ChapterContentResponse }
           | { type: "error"; error: string };
-
-        if (payload.type === "progress") {
-          onProgress?.(payload.length);
-        }
-        if (payload.type === "error") {
-          throw new Error(payload.error || "Chapter generation failed.");
-        }
-        if (payload.type === "result") {
-          finalResult = payload.data;
-        }
+        if (payload.type === "progress") onProgress?.(payload.length);
+        if (payload.type === "error") throw new Error(payload.error || "Chapter generation failed.");
+        if (payload.type === "result") finalResult = payload.data;
       }
     }
   }
 
-  if (!finalResult) {
-    throw new Error("Chapter stream ended before completing.");
-  }
-
+  if (!finalResult) throw new Error("Chapter stream ended before completing.");
   return finalResult;
-};
-
-
-export const testAIConnection = async (aiSettings: AISettings): Promise<{ model: string; message: string }> => {
-  const response = await fetch("/api/ai/test", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ aiSettings }),
-  });
-  if (!response.ok) {
-    throw new Error(await parseErrorResponse(response));
-  }
-  return (await response.json()) as { model: string; message: string };
 };
