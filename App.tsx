@@ -37,7 +37,19 @@ const App: React.FC = () => {
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const bookRef = useRef<HTMLDivElement>(null);\n\n  useEffect(() => {\n    if (!book) {\n      localStorage.removeItem(WORKSPACE_KEY);\n      return;\n    }\n    const timer = window.setTimeout(() => {\n      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, savedAt: new Date().toISOString() })); }\n      catch (error) { console.warn('Workspace autosave unavailable:', error); }\n    }, 350);\n    return () => window.clearTimeout(timer);\n  }, [book, topic, bookConfig]);
+  const bookRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!book) {
+      localStorage.removeItem(WORKSPACE_KEY);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, savedAt: new Date().toISOString() })); }
+      catch (error) { console.warn('Workspace autosave unavailable:', error); }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [book, topic, bookConfig]);
 
   const startWriting = async () => {
     if (!topic.trim()) return;
@@ -191,13 +203,13 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
   const saveProject = () => {
     if (!book) return;
     const project = { format: 'AetherScribeProject', version: 1, exportedAt: new Date().toISOString(), topic, bookConfig, book };
-    downloadFile(JSON.stringify(project, null, 2), `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\\s+/g, '_') || 'AetherScribe'}_Project.aetherscribe.json`, 'application/json');
+    downloadFile(JSON.stringify(project, null, 2), `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\s+/g, '_') || 'AetherScribe'}_Project.aetherscribe.json`, 'application/json');
   };
 
   const exportMarkdown = () => {
     if (!book) return;
-    const markdown = `# ${book.title}\n\n**By ${book.author}**  \n*Genre: ${book.genre}*\n\n## Table of Contents\n\n${book.tableOfContents.map((title, i) => `${i + 1}. ${title}`).join('\\n')}\n\n${book.chapters.map((chapter, i) => `## Chapter ${i + 1}: ${chapter.title}\n\n${chapter.content}`).join('\\n\\n')}\n\n---\n*Created with AetherScribe*\n`;
-    downloadFile(markdown, `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\\s+/g, '_') || 'Manuscript'}.md`, 'text/markdown;charset=utf-8');
+    const markdown = `# ${book.title}\n\n**By ${book.author}**  \n*Genre: ${book.genre}*\n\n## Table of Contents\n\n${book.tableOfContents.map((title, i) => `${i + 1}. ${title}`).join('\n')}\n\n${book.chapters.map((chapter, i) => `## Chapter ${i + 1}: ${chapter.title}\n\n${chapter.content}`).join('\n\n')}\n\n---\n*Created with AetherScribe*\n`;
+    downloadFile(markdown, `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\s+/g, '_') || 'Manuscript'}.md`, 'text/markdown;charset=utf-8');
   };
 
   const reset = () => {
@@ -489,7 +501,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                           <textarea
                             aria-label={`Edit chapter ${idx + 1}: ${chapter.title}`}
                             value={chapter.content}
-                            rows={Math.max(20, Math.min(80, chapter.content.split('\\n').length + 2))}
+                            rows={Math.max(20, Math.min(80, chapter.content.split('\n').length + 2))}
                             onChange={(event) => setBook((current) => current ? {
                               ...current,
                               chapters: current.chapters.map((item) => item.id === chapter.id ? { ...item, content: event.target.value } : item)
