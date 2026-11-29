@@ -15,7 +15,7 @@ const __dirname = path.dirname(__filename);
 
 const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
-interface ResolvedAISettings { model: string; }
+interface ResolvedAISettings { model: string; apiKey: string; }
 class HttpError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -24,22 +24,19 @@ class HttpError extends Error {
   }
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "PLACEHOLDER_API_KEY") {
-    throw new HttpError(503, "The AI backend is not configured. Add GEMINI_API_KEY to the Render service Environment Variables.");
-  }
+function getGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: { headers: { "User-Agent": "aetherscribe-build" } },
   });
 }
 
-function resolveAISettings(): ResolvedAISettings {
-  if (!process.env.GEMINI_API_KEY?.trim() || process.env.GEMINI_API_KEY === "PLACEHOLDER_API_KEY") {
-    throw new HttpError(503, "The AI backend is not configured. Add GEMINI_API_KEY to the Render service Environment Variables.");
+function resolveAISettings(rawApiKey: unknown): ResolvedAISettings {
+  const apiKey = typeof rawApiKey === "string" ? rawApiKey.trim() : "";
+  if (!apiKey || apiKey.length < 20 || apiKey.length > 256) {
+    throw new HttpError(400, "Add a valid Gemini API key in AetherScribe Settings.");
   }
-  return { model: MODEL_NAME };
+  return { model: MODEL_NAME, apiKey };
 }
 
 async function generateProviderText(
@@ -47,7 +44,7 @@ async function generateProviderText(
   prompt: string,
   responseSchema?: unknown
 ): Promise<string> {
-  const ai = getGeminiClient();
+  const ai = getGeminiClient(settings.apiKey);
   const response = await withRetry(() => ai.models.generateContent({
     model: settings.model,
     contents: prompt,
@@ -109,7 +106,7 @@ function extractErrorMessage(error: unknown): string {
     return "The selected AI provider rate limit or quota was reached. Check your provider dashboard and billing/quota settings.";
   }
   if (status === 401 || status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
-    return "The API key was rejected or does not have permission for this model. Check the provider, key and model ID in the Render backend.";
+    return "Gemini rejected this API key. Check that it was created in Google AI Studio and that the Gemini API is enabled for its Google Cloud project.";
   }
 
   // Unwrap nested JSON error messages returned by the SDK if present
@@ -192,12 +189,12 @@ app.use("/api/", (req: Request, res: Response, next) => {
 });
 
 app.get("/api/health", (_req: Request, res: Response) => {
-  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY) });
+  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyConfigured: false });
 });
 
 app.post("/api/ai/test", async (req: Request, res: Response) => {
   try {
-    const settings = resolveAISettings();
+    const settings = resolveAISettings(req.body?.apiKey);
     const text = await generateProviderText(
       settings,
       'Return this exact JSON object: {"ok": true, "message": "AI connection is ready."}',
@@ -378,7 +375,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const aiSettings = resolveAISettings();
 
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(aiSettings.apiKey);
 
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
