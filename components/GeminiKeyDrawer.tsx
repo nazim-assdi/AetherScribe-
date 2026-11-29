@@ -1,0 +1,75 @@
+import React, { useState } from 'react';
+
+interface GeminiKeyDrawerProps {
+  isOpen: boolean;
+  apiKey: string;
+  onSave: (value: string) => void;
+  onClose: () => void;
+}
+
+const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSave, onClose }) => {
+  const [draft, setDraft] = useState(apiKey);
+  const [visible, setVisible] = useState(false);
+  const [editing, setEditing] = useState(!apiKey);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setDraft(apiKey);
+      setVisible(false);
+      setEditing(!apiKey);
+    }
+  }, [isOpen, apiKey]);
+
+  if (!isOpen) return null;
+
+  const save = () => {
+    if (!draft.trim()) return;
+    onSave(draft.trim());
+    setEditing(false);
+    setVisible(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[90] flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="h-full w-full max-w-md overflow-y-auto border-l border-zinc-700 bg-zinc-950 p-6 shadow-2xl">
+        <div className="mb-8 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">AetherScribe Settings</p>
+            <h2 className="mt-2 text-2xl font-black text-white">Gemini API Key</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close settings" className="rounded-xl border border-zinc-700 px-3 py-2 text-zinc-300 hover:bg-zinc-800">✕</button>
+        </div>
+
+        <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="mb-6 flex items-center justify-between rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4 text-sm font-semibold text-indigo-300 hover:bg-indigo-500/20">
+          <span>Get Gemini API Key from Google AI Studio</span><span aria-hidden="true">↗</span>
+        </a>
+
+        {apiKey && !editing ? (
+          <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-5">
+            <p className="mb-2 text-sm font-semibold text-emerald-300">API key saved</p>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm tracking-widest text-zinc-300">••••••••••••••••••••••••</code>
+              <button type="button" onClick={() => { setDraft(''); setEditing(true); }} className="rounded-lg border border-zinc-700 px-3 py-3 text-xs font-bold text-zinc-200 hover:bg-zinc-800">Change</button>
+            </div>
+            <button type="button" onClick={() => { onSave(''); setDraft(''); setEditing(true); }} className="mt-4 text-xs font-semibold text-red-400 hover:text-red-300">Remove saved key</button>
+          </div>
+        ) : (
+          <div>
+            <label htmlFor="gemini-api-key" className="mb-2 block text-sm font-semibold text-zinc-200">Paste your Gemini API key</label>
+            <div className="flex gap-2">
+              <input id="gemini-api-key" type={visible ? 'text' : 'password'} autoComplete="off" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="AIza..." className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-white outline-none focus:border-indigo-500" />
+              <button type="button" onClick={() => setVisible((value) => !value)} className="rounded-xl border border-zinc-700 px-3 text-xs font-semibold text-zinc-300">{visible ? 'Hide' : 'Show'}</button>
+            </div>
+            <button type="button" disabled={draft.trim().length < 20} onClick={save} className="mt-4 w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">Save API Key</button>
+          </div>
+        )}
+
+        <div className="mt-8 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-200/80">
+          Your key is saved in this browser or desktop app's local storage and sent to the AetherScribe backend over HTTPS only when you generate content. It is masked in the interface, but browser storage is not encrypted. Do not share your key or export it with a project.
+        </div>
+      </section>
+    </div>
+  );
+};
+
+export default GeminiKeyDrawer;
