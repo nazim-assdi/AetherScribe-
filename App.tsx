@@ -266,7 +266,14 @@ const App: React.FC = () => {
                   Stop Writing
                 </Button>
               ) : (
-                <Button onClick={reset} variant="secondary">New</Button>
+                <>
+                  {book && book.chapters.length < book.tableOfContents.length && (
+                    <Button onClick={startWriting} variant="primary" className="shadow-indigo-500/20 shadow-lg">
+                      Continue Writing · {book.chapters.length}/{book.tableOfContents.length}
+                    </Button>
+                  )}
+                  <Button onClick={reset} variant="secondary">New</Button>
+                </>
               )}
               <Button onClick={downloadAsDoc} variant="secondary" title="Export professionally formatted Word document">Word DOC</Button>
               <Button onClick={handlePrint} variant="primary" className="px-6">
