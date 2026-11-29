@@ -100,7 +100,8 @@ function extractErrorStatus(error: unknown): number {
 }
 
 function extractErrorMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+  const raw = rawMessage.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/([?&]key=)[^&\\s]+/gi, "$1[redacted]");
   const status = extractErrorStatus(error);
 
   if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
@@ -331,6 +332,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const rawChapterTitle = req.body?.chapterTitle;
     const rawLanguage = req.body?.language;
     const rawPrevSummary = req.body?.prevSummary;
+    const rawPartialContent = req.body?.partialContent;
 
     if (typeof rawBookTitle !== "string" || !rawBookTitle.trim()) {
       res.status(400).json({ error: "A valid bookTitle is required." });
@@ -343,41 +345,48 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const bookTitle = rawBookTitle.trim().slice(0, 500);
     const chapterTitle = rawChapterTitle.trim().slice(0, 500);
-    const language =
-      typeof rawLanguage === "string" && rawLanguage.trim()
-        ? rawLanguage.trim().slice(0, 100)
-        : "English";
-    const prevSummary =
-      typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
+    const language = typeof rawLanguage === "string" && rawLanguage.trim()
+      ? rawLanguage.trim().slice(0, 100) : "English";
+    const prevSummary = typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
+    const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 50000) : "";
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
+    const summaryMarker = "[[AETHER_SUMMARY]]";
 
-    const prompt = `Write a professional, human-sounding literary chapter for the book "${bookTitle}".
-  Chapter Title: "${chapterTitle}"
-  Language: ${language}
-
-  Editorial Brief:
-  - Writing Tone: ${tone} (maintain this voice consistently throughout the chapter)
-  - Target Audience: ${targetAudience} (calibrate vocabulary, pacing, and depth accordingly)
-  ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
-
-  Critical Writing Rules:
-  - DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".
-  - Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "${tone}" tone.
-  - If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).
-  - Show, don't just tell.
-  - Length: Minimum 1000 words. Develop the chapter fully with meaningful detail, strong narrative progression, and no filler.
-  - Structure with varied paragraph lengths.
-  
-  ${prevSummary ? `Continuity from previous events: ${prevSummary}` : ""}
-  
-  Provide JSON with 'content' (the chapter text) and 'summary' (brief internal context for the next chapter).`;
+    const prompt = [
+      'Write a professional, human-sounding literary chapter for the book "' + bookTitle + '".',
+      'Chapter Title: "' + chapterTitle + '"',
+      "Language: " + language,
+      "",
+      "Editorial Brief:",
+      "- Writing Tone: " + tone + " (maintain this voice consistently throughout the chapter)",
+      "- Target Audience: " + targetAudience + " (calibrate vocabulary, pacing, and depth accordingly)",
+      customNote ? "- Additional Style Direction: " + customNote : "",
+      "",
+      "Critical Writing Rules:",
+      '- DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".',
+      '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
+      '- If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).',
+      "- Show, don't just tell.",
+      "- The complete chapter must be at least 1000 words, including any previously saved part. Develop it fully with meaningful detail, strong narrative progression, and no filler.",
+      "- Structure with varied paragraph lengths.",
+      "- Output only the chapter prose. Do not add a title, preface, progress note, or repeated heading.",
+      partialContent ? [
+        "",
+        "RESUME THE EXISTING PARTIAL CHAPTER:",
+        "The following text is already saved in the manuscript. Continue immediately after its final words. Do not repeat, paraphrase, rewrite, summarize, or reproduce any part of it. Continue naturally in the same voice and keep all established facts and details consistent.",
+        "<saved_chapter_so_far>",
+        partialContent,
+        "</saved_chapter_so_far>"
+      ].join("\n") : "",
+      prevSummary ? "Continuity from previous chapter: " + prevSummary : "",
+      "",
+      "After the complete chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) for the next chapter. The marker and summary must not appear in the chapter prose."
+    ].filter(Boolean).join("\n");
 
     const aiSettings = resolveAISettings(req.body?.apiKey);
-
     const ai = getGeminiClient(aiSettings.apiKey);
-
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -385,47 +394,41 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
     headersSent = true;
-    res.write(`: connected\n\n`);
+    res.write(": connected\n\n");
 
     let clientDisconnected = false;
     res.on("close", () => {
-      if (!res.writableEnded) {
-        clientDisconnected = true;
-      }
+      if (!res.writableEnded) clientDisconnected = true;
     });
 
     heartbeat = setInterval(() => {
-      if (!clientDisconnected && !res.writableEnded) {
-        res.write(`: keepalive\n\n`);
-      }
+      if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\n\n");
     }, 5000);
 
     const stream = await withRetry(() =>
       ai.models.generateContentStream({
         model: aiSettings.model,
         contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              content: { type: Type.STRING },
-              summary: { type: Type.STRING },
-            },
-            required: ["content", "summary"],
-          },
-        },
+        config: { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
       })
     );
 
-    let fullText = "";
+    let generatedText = "";
+    let lastProgressAt = 0;
     for await (const chunk of stream) {
       if (clientDisconnected) break;
       const chunkText = chunk.text ?? "";
-      if (chunkText) {
-        fullText += chunkText;
-        res.write(`data: ${JSON.stringify({ type: "progress", length: fullText.length })}\n\n`);
+      if (!chunkText) continue;
+
+      generatedText += chunkText;
+      const markerIndex = generatedText.indexOf(summaryMarker);
+      const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+      const now = Date.now();
+
+      if (now - lastProgressAt >= 350) {
+        const combinedContent = [partialContent.trim(), generatedChapterText.trim()].filter(Boolean).join("\n\n");
+        res.write("data: " + JSON.stringify({ type: "progress", content: combinedContent, length: combinedContent.length }) + "\n\n");
+        lastProgressAt = now;
       }
     }
 
@@ -439,15 +442,19 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       return;
     }
 
-    const trimmed = fullText.trim();
-    if (!trimmed) {
-      res.write(`data: ${JSON.stringify({ type: "error", error: "Empty response received from model." })}\n\n`);
+    const markerIndex = generatedText.indexOf(summaryMarker);
+    const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+    const summary = markerIndex >= 0 ? generatedText.slice(markerIndex + summaryMarker.length).trim() : "";
+    const content = [partialContent.trim(), generatedChapterText.trim()].filter(Boolean).join("\n\n").trim();
+
+    if (!content) {
+      res.write("data: " + JSON.stringify({ type: "error", error: "Empty response received from model." }) + "\n\n");
       res.end();
       return;
     }
 
-    const parsed = parseModelJson<{ content: string; summary: string }>(trimmed);
-    res.write(`data: ${JSON.stringify({ type: "result", data: parsed })}\n\n`);
+    const safeSummary = summary || content.slice(-1600);
+    res.write("data: " + JSON.stringify({ type: "result", data: { content, summary: safeSummary } }) + "\n\n");
     res.end();
   } catch (error) {
     if (heartbeat) {
@@ -459,7 +466,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     console.error("Error generating chapter content:", message);
     if (headersSent) {
       if (!res.writableEnded) {
-        res.write(`data: ${JSON.stringify({ type: "error", error: message })}\n\n`);
+        res.write("data: " + JSON.stringify({ type: "error", error: message }) + "\n\n");
         res.end();
       }
     } else {

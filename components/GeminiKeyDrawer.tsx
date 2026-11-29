@@ -10,21 +10,42 @@ interface GeminiKeyDrawerProps {
 const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSave, onClose }) => {
   const [draft, setDraft] = useState(apiKey);
   const [visible, setVisible] = useState(false);
-  const [editing, setEditing] = useState(true);
+  const [editing, setEditing] = useState(!apiKey);
   const [active, setActive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (isOpen) {
-      setDraft(apiKey);
+      setDraft('');
       setVisible(false);
-      setEditing(!active);
+      setActive(Boolean(apiKey));
+      setEditing(!apiKey);
       setValidationError(null);
     }
-  }, [isOpen, apiKey, active]);
+  }, [isOpen, apiKey]);
 
   if (!isOpen) return null;
+
+  const removeSavedKey = async () => {
+    if (saving) return;
+    setSaving(true);
+    setValidationError(null);
+    try {
+      const error = await onSave('');
+      if (error) {
+        setValidationError(error);
+        return;
+      }
+      setActive(false);
+      setDraft('');
+      setEditing(true);
+    } catch (error) {
+      setValidationError(error instanceof Error ? error.message : "Could not remove the saved API key.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const save = async () => {
     if (!draft.trim() || saving) return;
@@ -66,9 +87,9 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
             <p className="mb-2 text-sm font-semibold text-emerald-300">API key active</p>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm tracking-widest text-zinc-300">••••••••••••••••••••••••</code>
-              <button type="button" onClick={() => { setActive(false); setDraft(apiKey); setEditing(true); }} className="rounded-lg border border-zinc-700 px-3 py-3 text-xs font-bold text-zinc-200 hover:bg-zinc-800">Change</button>
+              <button type="button" onClick={() => { setActive(false); setDraft(''); setEditing(true); }} className="rounded-lg border border-zinc-700 px-3 py-3 text-xs font-bold text-zinc-200 hover:bg-zinc-800">Change</button>
             </div>
-            <button type="button" onClick={() => { setActive(false); onSave('').catch(() => undefined); setDraft(''); setEditing(true); }} className="mt-4 text-xs font-semibold text-red-400 hover:text-red-300">Remove saved key</button>
+            <button type="button" onClick={removeSavedKey} disabled={saving} className="mt-4 text-xs font-semibold text-red-400 hover:text-red-300">Remove saved key</button>
           </div>
         ) : (
           <div>
@@ -83,7 +104,7 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
         )}
 
         <div className="mt-8 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-200/80">
-          Your key is saved in this browser or desktop app's local storage and sent to the AetherScribe backend over HTTPS only when you generate content. It is masked in the interface, but browser storage is not encrypted. Do not share your key or export it with a project.
+          On Windows desktop, your key is encrypted with the operating system's secure storage and stays on this PC. In the browser edition, it is kept only in the active tab's memory and is cleared when the tab is closed or reloaded. The key is transmitted only when needed for verification and generation (over the local-only API connection in the desktop app, or HTTPS in the browser edition). It is never included in manuscript autosaves or exports.
         </div>
       </section>
     </div>

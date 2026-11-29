@@ -7,22 +7,27 @@ import ConfigDrawer from './components/ConfigDrawer';
 import GeminiKeyDrawer from './components/GeminiKeyDrawer';
 
 const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
-const GEMINI_KEY_STORAGE = 'aetherscribe.gemini.key.v1';
+const LEGACY_GEMINI_KEY_STORAGE = 'aetherscribe.gemini.key.v1';
+
+interface PartialChapterDraft { index: number; title: string; content: string; }
+interface SecureKeyStoreBridge { getApiKey: () => Promise<string | null>; setApiKey: (key: string) => Promise<void>; removeApiKey: () => Promise<void>; }
+const getSecureKeyStore = () => (window as Window & { aetherSecureStore?: SecureKeyStoreBridge }).aetherSecureStore;
 
 const loadWorkspace = () => {
   try {
     const raw = localStorage.getItem(WORKSPACE_KEY);
-    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, language: 'English', status: GenerationState.IDLE };
-    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig; language?: string; status?: GenerationState };
+    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, language: 'English', partialChapter: null as PartialChapterDraft | null, status: GenerationState.IDLE };
+    const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig; language?: string; partialChapter?: PartialChapterDraft | null; status?: GenerationState };
     return {
       topic: typeof saved.topic === 'string' ? saved.topic : '',
       book: saved.book && typeof saved.book.title === 'string' ? saved.book : null,
       bookConfig: saved.bookConfig ? { ...DEFAULT_BOOK_CONFIG, ...saved.bookConfig } : { ...DEFAULT_BOOK_CONFIG },
       language: typeof saved.language === 'string' ? saved.language : 'English',
+      partialChapter: saved.partialChapter && Number.isInteger(saved.partialChapter.index) && typeof saved.partialChapter.title === 'string' && typeof saved.partialChapter.content === 'string' ? saved.partialChapter : null,
       status: saved.status === GenerationState.COMPLETED ? GenerationState.COMPLETED : (saved.book ? GenerationState.STOPPED : GenerationState.IDLE),
     };
   } catch {
-    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, language: 'English', status: GenerationState.IDLE };
+    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, language: 'English', partialChapter: null as PartialChapterDraft | null, status: GenerationState.IDLE };
   }
 };
 
@@ -40,12 +45,55 @@ const App: React.FC = () => {
   const [bookConfig, setBookConfig] = useState<BookConfig>(initialWorkspace.bookConfig);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isGeminiKeyOpen, setIsGeminiKeyOpen] = useState(false);
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || '');
+  const [apiKey, setApiKey] = useState('');
+  const [partialChapter, setPartialChapter] = useState<PartialChapterDraft | null>(initialWorkspace.partialChapter);
+  const partialChapterRef = useRef<PartialChapterDraft | null>(initialWorkspace.partialChapter);
+  const activeBookRef = useRef<Book | null>(initialWorkspace.book);
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    const restoreApiKey = async () => {
+      const legacyKey = localStorage.getItem(LEGACY_GEMINI_KEY_STORAGE);
+      const secureStore = getSecureKeyStore();
+      if (secureStore) {
+        try {
+          const encryptedKey = await secureStore.getApiKey();
+          if (encryptedKey) {
+            if (legacyKey) localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+            if (!cancelled) setApiKey(encryptedKey);
+          } else if (legacyKey) {
+            await secureStore.setApiKey(legacyKey);
+            localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+            if (!cancelled) setApiKey(legacyKey);
+          }
+        } catch (error) {
+          // Keep a migrated legacy key available for this session, but never write it back unencrypted.
+          if (legacyKey) {
+            localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+            if (!cancelled) setApiKey(legacyKey);
+          }
+          if (!cancelled) setErrorMessage('Secure API key storage is unavailable. Re-enter and save your key to try again.');
+        }
+      } else if (legacyKey) {
+        // Browser edition keeps the key in memory for this tab only.
+        localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+        if (!cancelled) setApiKey(legacyKey);
+      }
+    };
+    void restoreApiKey();
+    return () => { cancelled = true; };
+  }, []);
 
+  useEffect(() => {
+    partialChapterRef.current = partialChapter;
+  }, [partialChapter]);
+
+  useEffect(() => {
+    activeBookRef.current = book;
+  }, [book]);
 
   useEffect(() => {
     if (!book) {
@@ -53,11 +101,11 @@ const App: React.FC = () => {
       return;
     }
     const timer = window.setTimeout(() => {
-      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, language, status, savedAt: new Date().toISOString() })); }
+      try { localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ topic, book, bookConfig, language, partialChapter, status, savedAt: new Date().toISOString() })); }
       catch (error) { console.warn('Workspace autosave unavailable:', error); }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [book, topic, bookConfig, language, status]);
+  }, [book, topic, bookConfig, language, partialChapter, status]);
 
   const startWriting = async () => {
     if (!topic.trim() && !book) return;
@@ -89,9 +137,10 @@ const App: React.FC = () => {
           config: activeConfig
         };
         setBook(activeBook);
+        activeBookRef.current = activeBook;
         try {
           localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
-            topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage,
+            topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage, partialChapter: null,
             status: GenerationState.STOPPED, savedAt: new Date().toISOString()
           }));
         } catch (error) { console.warn('Workspace checkpoint unavailable:', error); }
@@ -107,7 +156,20 @@ const App: React.FC = () => {
         if (stopWritingRef.current) break;
         const chapterTitle = activeBook.tableOfContents[index];
         setCurrentGeneratingChapter(chapterTitle);
-        setCurrentChapterChars(0);
+        const savedDraft = partialChapterRef.current;
+        const resumeText = savedDraft && savedDraft.index === index && savedDraft.title === chapterTitle
+          ? savedDraft.content
+          : "";
+        const initialDraft: PartialChapterDraft = { index, title: chapterTitle, content: resumeText };
+        partialChapterRef.current = initialDraft;
+        setPartialChapter(initialDraft);
+        setCurrentChapterChars(resumeText.length);
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage,
+            partialChapter: initialDraft, status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (checkpointError) { console.warn('Draft checkpoint unavailable:', checkpointError); }
 
         const { content, summary } = await generateChapterContent(
           activeBook.title,
@@ -116,8 +178,21 @@ const App: React.FC = () => {
           prevSummary,
           activeConfig,
           controller.signal,
-          (length) => setCurrentChapterChars(length),
-          apiKey
+          (currentContent) => {
+            const draft: PartialChapterDraft = { index, title: chapterTitle, content: currentContent };
+            partialChapterRef.current = draft;
+            setPartialChapter(draft);
+            setCurrentChapterChars(currentContent.length);
+            // Persist live chapter text so quota/network interruptions can resume inside this chapter.
+            try {
+              localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+                topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage,
+                partialChapter: draft, status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+              }));
+            } catch (checkpointError) { console.warn('Live draft checkpoint unavailable:', checkpointError); }
+          },
+          apiKey,
+          resumeText
         );
 
         if (stopWritingRef.current) break;
@@ -131,11 +206,14 @@ const App: React.FC = () => {
         prevSummary = summary;
         const checkpointBook = { ...activeBook, chapters: [...completedChapters] };
         activeBook = checkpointBook;
+        activeBookRef.current = checkpointBook;
         setBook(checkpointBook);
+        partialChapterRef.current = null;
+        setPartialChapter(null);
         // Persist every completed chapter immediately, not just on the debounced autosave.
         try {
           localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
-            topic, book: checkpointBook, bookConfig: activeConfig, language: activeLanguage,
+            topic, book: checkpointBook, bookConfig: activeConfig, language: activeLanguage, partialChapter: null,
             status: GenerationState.STOPPED, savedAt: new Date().toISOString()
           }));
         } catch (error) { console.warn('Chapter checkpoint unavailable:', error); }
@@ -149,21 +227,21 @@ const App: React.FC = () => {
     } catch (error) {
       if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
       console.error("Error during book generation:", error);
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to generate book content.');
+      const rawMessage = error instanceof Error ? error.message : 'Unable to generate book content.';
+      setErrorMessage(apiKey ? rawMessage.split(apiKey).join('[hidden]') : rawMessage);
       setCurrentGeneratingChapter(null);
       setStatus(GenerationState.ERROR);
-      // Keep all completed chapters and checkpoint them so Continue Writing can resume safely.
-      setBook((current) => {
-        if (current) {
-          try {
-            localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
-              topic, book: current, bookConfig: current.config ?? bookConfig, language,
-              status: GenerationState.STOPPED, savedAt: new Date().toISOString()
-            }));
-          } catch (saveError) { console.warn('Error checkpoint unavailable:', saveError); }
-        }
-        return current;
-      });
+      // Keep the active chapter draft and completed chapters for exact in-chapter resume.
+      const latestBook = activeBookRef.current ?? book;
+      if (latestBook) {
+        setBook(latestBook);
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: latestBook, bookConfig: latestBook.config ?? bookConfig, language,
+            partialChapter: partialChapterRef.current, status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (saveError) { console.warn('Error checkpoint unavailable:', saveError); }
+      }
     }
   };
 
@@ -217,6 +295,9 @@ const App: React.FC = () => {
     setErrorMessage(null);
     setStatus(GenerationState.IDLE);
     setCurrentGeneratingChapter(null);
+    partialChapterRef.current = null;
+    setPartialChapter(null);
+    activeBookRef.current = null;
   };
 
   return (
@@ -316,7 +397,24 @@ const App: React.FC = () => {
       </nav>
 
       {/* Configuration Slide-Over Drawer */}
-      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKey={apiKey} onSave={async (value) => { const clean = value.trim(); if (!clean) { setApiKey(''); localStorage.removeItem(GEMINI_KEY_STORAGE); return null; } try { await testGeminiApiKey(clean); setApiKey(clean); localStorage.setItem(GEMINI_KEY_STORAGE, clean); return null; } catch (error) { return error instanceof Error ? error.message : 'Gemini API key verification failed.'; } }} onClose={() => setIsGeminiKeyOpen(false)} />
+      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKey={apiKey} onSave={async (value) => {
+        const clean = value.trim();
+        const secureStore = getSecureKeyStore();
+        if (!clean) {
+          try {
+            if (secureStore) await secureStore.removeApiKey();
+            localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+            setApiKey('');
+            return null;
+          } catch (error) { return error instanceof Error ? error.message : 'Could not remove the saved API key.'; }
+        }
+        try {
+          await testGeminiApiKey(clean);
+          if (secureStore) await secureStore.setApiKey(clean);
+          setApiKey(clean);
+          return null;
+        } catch (error) { return error instanceof Error ? error.message : 'Gemini API key verification or secure save failed.'; }
+      }} onClose={() => setIsGeminiKeyOpen(false)} />
       <ConfigDrawer
         isOpen={isConfigOpen}
         config={bookConfig}
@@ -426,7 +524,7 @@ const App: React.FC = () => {
                   <div className="mt-10 p-5 bg-amber-500/5 border border-amber-500/20 rounded-2xl">
                     <p className="text-amber-300 text-sm font-black mb-2">Writing Paused</p>
                     <p className="text-zinc-400 text-xs leading-relaxed">
-                      {book?.chapters.length ?? 0} of {book?.tableOfContents.length ?? 0} chapters are saved. Export the manuscript as Word or PDF.
+                      {book?.chapters.length ?? 0} of {book?.tableOfContents.length ?? 0} chapters are complete. {partialChapter ? `Chapter ${partialChapter.index + 1} has ${partialChapter.content.length.toLocaleString()} characters safely checkpointed; Continue Writing resumes from this saved text.` : 'Your completed chapters are saved. Continue Writing will start at the next unfinished chapter.'}
                     </p>
                   </div>
                 )}
@@ -435,7 +533,7 @@ const App: React.FC = () => {
                   <div className="mt-10 p-5 bg-red-500/5 border border-red-500/20 rounded-2xl animate-in zoom-in-95 duration-300">
                     <p className="text-red-400 text-sm font-black mb-2">{status === GenerationState.STOPPED ? 'Writing Paused' : 'Generation Error'}</p>
                     <p className="text-zinc-400 text-xs leading-relaxed mb-4">
-                      {errorMessage || 'An error occurred while generating the book.'}
+                      {errorMessage || 'An error occurred while generating the book.'}{partialChapter ? ` Saved draft: Chapter ${partialChapter.index + 1} · ${partialChapter.content.length.toLocaleString()} characters. Continue Writing resumes from here.` : ''}
                     </p>
                     <Button onClick={reset} variant="secondary" className="w-full text-xs">
                       Start Over

@@ -1,10 +1,63 @@
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 
 app.setName('aetherscribe');
 
 let mainWindow;
+
+const encryptedKeyPath = () => path.join(app.getPath('userData'), 'gemini-api-key.enc');
+
+function assertTrustedKeyStoreSender(event) {
+  const senderUrl = event.senderFrame?.url || '';
+  if (senderUrl !== 'http://127.0.0.1:4179' && !senderUrl.startsWith('http://127.0.0.1:4179/')) {
+    throw new Error('API key storage is available only to the local AetherScribe window.');
+  }
+}
+
+function ensureSecureStorage() {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Windows secure storage is unavailable. The API key was not saved.');
+  }
+}
+
+ipcMain.handle('aetherscribe:key:get', async (event) => {
+  assertTrustedKeyStoreSender(event);
+  ensureSecureStorage();
+  try {
+    const encrypted = await fs.readFile(encryptedKeyPath(), 'utf8');
+    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;
+    throw new Error('The saved API key could not be read from secure storage.');
+  }
+});
+
+ipcMain.handle('aetherscribe:key:set', async (event, value) => {
+  assertTrustedKeyStoreSender(event);
+  ensureSecureStorage();
+  if (typeof value !== 'string' || value.trim().length < 20 || value.trim().length > 256) {
+    throw new Error('Enter a valid Gemini API key.');
+  }
+  const encrypted = safeStorage.encryptString(value.trim()).toString('base64');
+  const target = encryptedKeyPath();
+  const temporary = target + '.tmp';
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(temporary, encrypted, { encoding: 'utf8', mode: 0o600 });
+  await fs.rename(temporary, target);
+  return true;
+});
+
+ipcMain.handle('aetherscribe:key:remove', async (event) => {
+  assertTrustedKeyStoreSender(event);
+  try {
+    await fs.unlink(encryptedKeyPath());
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') throw new Error('The saved API key could not be removed.');
+  }
+  return true;
+});
 
 async function waitForServer(url, attempts = 60) {
   for (let i = 0; i < attempts; i += 1) {
@@ -37,6 +90,7 @@ async function createWindow() {
     title: 'AetherScribe',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
