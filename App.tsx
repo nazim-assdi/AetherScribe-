@@ -259,7 +259,7 @@ const App: React.FC = () => {
         
         <div className="flex items-center gap-4">
           <button type="button" onClick={() => setIsGeminiKeyOpen(true)} title="Manage your Gemini API key" className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"><span className="h-2 w-2 rounded-full bg-emerald-400"></span>{apiKey ? "Gemini API ••••••••" : "Add Gemini API Key"}</button>
-          {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
+          {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || (status === GenerationState.GENERATING_CONTENT && book) || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
                 <Button onClick={stopWriting} variant="secondary" className="border-red-500/30 text-red-400 hover:bg-red-500/10">
