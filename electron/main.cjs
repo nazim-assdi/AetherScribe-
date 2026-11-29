@@ -1,7 +1,6 @@
 const { app, BrowserWindow, dialog } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const dotenv = require('dotenv');
 
 app.setName('aetherscribe');
 
@@ -20,7 +19,6 @@ async function waitForServer(url, attempts = 60) {
 }
 
 async function createWindow() {
-  dotenv.config({ path: path.join(app.getPath('userData'), '.env') });
   process.env.NODE_ENV = 'production';
   process.env.AETHERSCRIBE_DIST_DIR = path.join(app.getAppPath(), 'dist');
   process.env.PORT = '4179';
