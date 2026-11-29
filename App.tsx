@@ -12,7 +12,7 @@ const GEMINI_KEY_STORAGE = 'aetherscribe.gemini.key.v1';
 const loadWorkspace = () => {
   try {
     const raw = localStorage.getItem(WORKSPACE_KEY);
-    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, status: GenerationState.IDLE };
+    if (!raw) return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, language: 'English', status: GenerationState.IDLE };
     const saved = JSON.parse(raw) as { topic?: string; book?: Book; bookConfig?: BookConfig; language?: string; status?: GenerationState };
     return {
       topic: typeof saved.topic === 'string' ? saved.topic : '',
@@ -22,7 +22,7 @@ const loadWorkspace = () => {
       status: saved.status === GenerationState.COMPLETED ? GenerationState.COMPLETED : (saved.book ? GenerationState.STOPPED : GenerationState.IDLE),
     };
   } catch {
-    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, status: GenerationState.IDLE };
+    return { topic: '', book: null as Book | null, bookConfig: { ...DEFAULT_BOOK_CONFIG }, language: 'English', status: GenerationState.IDLE };
   }
 };
 
