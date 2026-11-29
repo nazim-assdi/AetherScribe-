@@ -13,7 +13,7 @@ if (!process.env.GEMINI_API_KEY) {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
 
 interface ResolvedAISettings { model: string; apiKey: string; }
 class HttpError extends Error {
