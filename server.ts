@@ -277,7 +277,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
-    const aiSettings = resolveAISettings();
+    const aiSettings = resolveAISettings(req.body?.apiKey);
     const prompt = `Act as a world-class literary editor at a major publishing house. A client wants a professional book on: "${topic}".
 
 Editorial Brief:
@@ -373,7 +373,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   
   Provide JSON with 'content' (the chapter text) and 'summary' (brief internal context for the next chapter).`;
 
-    const aiSettings = resolveAISettings();
+    const aiSettings = resolveAISettings(req.body?.apiKey);
 
     const ai = getGeminiClient(aiSettings.apiKey);
 
