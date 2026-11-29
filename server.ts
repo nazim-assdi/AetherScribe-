@@ -15,8 +15,12 @@ const __dirname = path.dirname(__filename);
 
 const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+type AIProvider = "gemini" | "openai-compatible";
+interface ResolvedAISettings { provider: AIProvider; apiKey: string; model: string; baseUrl?: string; }
+
+
+function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
+  const apiKey = (apiKeyOverride || process.env.GEMINI_API_KEY)?.trim();
   if (!apiKey || apiKey === "PLACEHOLDER_API_KEY") {
     throw new HttpError(
       500,
@@ -40,6 +44,111 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function resolveAISettings(raw: unknown): ResolvedAISettings {
+  const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const provider = input.provider === "openai-compatible" ? "openai-compatible" : "gemini";
+  const apiKey = typeof input.apiKey === "string" && input.apiKey.trim()
+    ? input.apiKey.trim().slice(0, 500)
+    : (provider === "gemini" ? process.env.GEMINI_API_KEY?.trim() || "" : "");
+  const model = typeof input.model === "string" && input.model.trim()
+    ? input.model.trim().slice(0, 200)
+    : (provider === "gemini" ? MODEL_NAME : "");
+
+  if (!apiKey || apiKey === "PLACEHOLDER_API_KEY") {
+    throw new HttpError(400, "Add your API key in AI Settings before generating a book.");
+  }
+  if (!model) {
+    throw new HttpError(400, "Enter a valid model ID in AI Settings.");
+  }
+
+  if (provider === "gemini") {
+    return { provider, apiKey, model };
+  }
+
+  const rawBaseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim() : "";
+  if (!rawBaseUrl) throw new HttpError(400, "Enter the API Base URL for your OpenAI-compatible provider.");
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawBaseUrl);
+  } catch {
+    throw new HttpError(400, "The API Base URL is not a valid URL.");
+  }
+  const isLocalHttp = parsedUrl.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "::1"].includes(parsedUrl.hostname);
+  if (parsedUrl.protocol !== "https:" && !isLocalHttp) {
+    throw new HttpError(400, "Hosted AI providers must use HTTPS. HTTP is allowed only for localhost model servers.");
+  }
+  if (parsedUrl.username || parsedUrl.password) {
+    throw new HttpError(400, "Do not put credentials inside the API Base URL. Use the API Key field.");
+  }
+  const baseUrl = parsedUrl.toString().replace(/\/+$/, "");
+  return { provider, apiKey, model, baseUrl };
+}
+
+async function generateProviderText(
+  settings: ResolvedAISettings,
+  prompt: string,
+  responseSchema?: unknown
+): Promise<string> {
+  if (settings.provider === "gemini") {
+    const ai = getGeminiClient(settings.apiKey);
+    const response = await withRetry(() => ai.models.generateContent({
+      model: settings.model,
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: "application/json",
+        ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
+      },
+    }));
+    return (response.text ?? "").trim();
+  }
+
+  const endpoint = settings.baseUrl!.endsWith("/chat/completions")
+    ? settings.baseUrl!
+    : `${settings.baseUrl}/chat/completions`;
+  const payload = await withRetry(async () => {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${settings.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: settings.model,
+        messages: [
+          { role: "system", content: "You are AetherScribe, a professional book-writing assistant. Return only valid JSON. Do not wrap it in Markdown fences." },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.7,
+        max_tokens: 8192,
+      }),
+    });
+    const raw = await response.text();
+    let data: Record<string, unknown> = {};
+    try { data = raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { /* provider may return plain text */ }
+    if (!response.ok) {
+      const errorObject = data.error as { message?: string } | undefined;
+      const message = typeof errorObject?.message === "string"
+        ? errorObject.message
+        : (raw.slice(0, 500) || response.statusText);
+      throw new HttpError(response.status, `AI provider error (${response.status}): ${message}`);
+    }
+    return data;
+  });
+
+  const choices = payload.choices as Array<{ message?: { content?: unknown } }> | undefined;
+  const content = choices?.[0]?.message?.content;
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) {
+    return content.map((part) => {
+      if (part && typeof part === "object" && "text" in part) return String((part as { text: unknown }).text);
+      return "";
+    }).join("").trim();
+  }
+  throw new HttpError(502, "The AI provider returned an empty response. Check the model ID and provider compatibility.");
 }
 
 function isDailyQuotaError(error: unknown): boolean {
@@ -88,10 +197,10 @@ function extractErrorMessage(error: unknown): string {
   const status = extractErrorStatus(error);
 
   if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
-    return "Gemini API quota exceeded for the free tier (20 requests/day). Please wait for the quota to reset or select a billing-enabled API key in Settings > Secrets.";
+    return "The selected AI provider rate limit or quota was reached. Check your provider dashboard and billing/quota settings.";
   }
-  if (status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
-    return "Your Gemini API key is invalid or lacks permission. Please verify it in Settings > Secrets.";
+  if (status === 401 || status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
+    return "The API key was rejected or does not have permission for this model. Check the provider, key and model ID in AI Settings.";
   }
 
   // Unwrap nested JSON error messages returned by the SDK if present
@@ -153,6 +262,28 @@ app.use("/api/", (req: Request, res: Response, next) => {
 app.get("/api/health", (_req: Request, res: Response) => {
   res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY) });
 });
+
+app.post("/api/ai/test", async (req: Request, res: Response) => {
+  try {
+    const settings = resolveAISettings(req.body?.aiSettings);
+    const text = await generateProviderText(
+      settings,
+      'Return this exact JSON object: {"ok": true, "message": "AI connection is ready."}',
+      {
+        type: Type.OBJECT,
+        properties: { ok: { type: Type.BOOLEAN }, message: { type: Type.STRING } },
+        required: ["ok", "message"],
+      }
+    );
+    const result = parseModelJson<{ ok: boolean; message?: string }>(text);
+    if (!result.ok) throw new HttpError(502, "The AI provider responded, but its test response was not valid.");
+    res.json({ ok: true, model: settings.model, message: result.message || "Connection successful." });
+  } catch (error) {
+    const status = extractErrorStatus(error);
+    res.status(status).json({ error: extractErrorMessage(error) });
+  }
+});
+
 
 const ALLOWED_TONES = new Set([
   "Literary",
@@ -217,49 +348,35 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
-    const ai = getGeminiClient();
+    const aiSettings = resolveAISettings(req.body?.aiSettings);
+    const prompt = `Act as a world-class literary editor at a major publishing house. A client wants a professional book on: "${topic}".
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: `Act as a world-class literary editor at a major publishing house. A client wants a professional book on: "${topic}".
+Editorial Brief:
+- Writing Tone: ${tone}
+- Target Audience: ${targetAudience}
+- Exact Chapter Count: ${chapterCount} chapters
+${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
-    Editorial Brief:
-    - Writing Tone: ${tone}
-    - Target Audience: ${targetAudience}
-    - Exact Chapter Count: ${chapterCount} chapters
-    ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
+Tasks:
+1. Detect the primary language of the input (Bengali, English, etc.).
+2. Design a deep, meaningful book structure in that same language, tailored to the requested writing tone and audience.
+3. Use a sophisticated, evocative title that fits the tone.
+4. The author name MUST be "Najim" (or "নাজিম" if the detected language is Bengali).
+5. Return EXACTLY ${chapterCount} chapter titles with a cohesive, useful progression.
+6. Ensure the book can be developed as a complete, publishable manuscript.
 
-    Tasks:
-    1. Detect the primary language of the input (Bengali, English, etc.).
-    2. Design a deep, meaningful book structure in that same language tailored to the requested writing tone ("${tone}") and target audience ("${targetAudience}").
-    3. The title must be sophisticated, evocative, and reflect the "${tone}" tone.
-    4. The author name MUST be "Najim" (or "নাজিম" if the detected language is Bengali).
-    5. Table of contents must have EXACTLY ${chapterCount} chapters with a cohesive narrative arc (Introduction, Development, Deep Insight, Conclusion) suited to the requested tone and audience.
-
-    Output JSON only. All content must be in the detected language.`,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              author: { type: Type.STRING },
-              genre: { type: Type.STRING },
-              tableOfContents: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              language: { type: Type.STRING },
-            },
-            required: ["title", "author", "genre", "tableOfContents", "language"],
-          },
-        },
-      })
-    );
-
-    const text = (response.text ?? "").trim();
+Output valid JSON only. All content must be in the detected language.`;
+    const text = await generateProviderText(aiSettings, prompt, {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        author: { type: Type.STRING },
+        genre: { type: Type.STRING },
+        tableOfContents: { type: Type.ARRAY, items: { type: Type.STRING } },
+        language: { type: Type.STRING },
+      },
+      required: ["title", "author", "genre", "tableOfContents", "language"],
+    });
     if (!text) {
       res.status(502).json({ error: "Empty response received from model." });
       return;
@@ -327,7 +444,30 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   
   Provide JSON with 'content' (the chapter text) and 'summary' (brief internal context for the next chapter).`;
 
-    const ai = getGeminiClient();
+    const aiSettings = resolveAISettings(req.body?.aiSettings);
+
+    if (aiSettings.provider === "openai-compatible") {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+      try {
+        const raw = await generateProviderText(aiSettings, prompt);
+        const parsed = parseModelJson<{ content: string; summary: string }>(raw);
+        if (!parsed.content || !parsed.summary) throw new HttpError(502, "The model response did not include chapter content and continuity summary.");
+        res.write(`data: ${JSON.stringify({ type: "progress", length: parsed.content.length })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ type: "result", data: parsed })}\\n\\n`);
+        res.end();
+      } catch (error) {
+        res.write(`data: ${JSON.stringify({ type: "error", error: extractErrorMessage(error) })}\\n\\n`);
+        res.end();
+      }
+      return;
+    }
+
+    const ai = getGeminiClient(aiSettings.apiKey);
+
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -352,7 +492,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const stream = await withRetry(() =>
       ai.models.generateContentStream({
-        model: MODEL_NAME,
+        model: aiSettings.model,
         contents: prompt,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
