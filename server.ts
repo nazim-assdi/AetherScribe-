@@ -430,7 +430,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), "dist");
+    const distDir = process.env.AETHERSCRIBE_DIST_DIR || path.resolve(__dirname, "dist");
     app.use(express.static(distDir));
     app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, "index.html"));
