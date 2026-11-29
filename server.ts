@@ -367,7 +367,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "${tone}" tone.
   - If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).
   - Show, don't just tell.
-  - Length: Minimum 1000 words.
+  - Length: Aim for 700–800 words. Keep the chapter substantial, focused, and free of repetition.
   - Structure with varied paragraph lengths.
   
   ${prevSummary ? `Continuity from previous events: ${prevSummary}` : ""}
@@ -406,6 +406,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
         contents: prompt,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          maxOutputTokens: 4096,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
