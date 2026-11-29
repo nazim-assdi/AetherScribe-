@@ -39,6 +39,7 @@ const App: React.FC = () => {
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
+  const projectInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!book) {
@@ -203,8 +204,37 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
 
   const saveProject = () => {
     if (!book) return;
-    const project = { format: 'AetherScribeProject', version: 1, exportedAt: new Date().toISOString(), topic, bookConfig, book };
+    const project = { format: 'AetherScribeProject', version: 1, exportedAt: new Date().toISOString(), topic, bookConfig, status, book };
     downloadFile(JSON.stringify(project, null, 2), `${book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\s+/g, '_') || 'AetherScribe'}_Project.aetherscribe.json`, 'application/json');
+  };
+
+  const openProject = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const imported = JSON.parse(await file.text()) as {
+        format?: string;
+        version?: number;
+        topic?: string;
+        bookConfig?: BookConfig;
+        status?: GenerationState;
+        book?: Book;
+      };
+      if (imported.format !== 'AetherScribeProject' || !imported.book ||
+          !Array.isArray(imported.book.tableOfContents) || !Array.isArray(imported.book.chapters)) {
+        throw new Error('This file is not a valid AetherScribe project.');
+      }
+      setTopic(imported.topic || imported.book.title);
+      setBookConfig({ ...DEFAULT_BOOK_CONFIG, ...(imported.bookConfig || {}) });
+      setBook(imported.book);
+      setStatus(imported.status === GenerationState.COMPLETED ? GenerationState.COMPLETED : GenerationState.STOPPED);
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to open this project file.');
+      setStatus(GenerationState.ERROR);
+    } finally {
+      event.target.value = '';
+    }
   };
 
   const exportMarkdown = () => {
@@ -263,6 +293,14 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
           </div>
         </div>
         
+        <input
+          ref={projectInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={openProject}
+          className="hidden"
+          aria-label="Open AetherScribe project"
+        />
         <div className="flex items-center gap-4">
           {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
@@ -273,7 +311,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
               ) : (
                 <Button onClick={reset} variant="secondary">New</Button>
               )}
-              <Button onClick={saveProject} variant="secondary" title="Save editable project file">Project</Button>\n              <Button onClick={exportMarkdown} variant="secondary" title="Export manuscript as Markdown">Markdown</Button>\n              <Button onClick={downloadAsText} variant="secondary" title="Download as .txt">
+              <Button onClick={() => projectInputRef.current?.click()} variant="secondary" title="Open an AetherScribe project">Open Project</Button>
+              <Button onClick={saveProject} variant="secondary" title="Save editable project file">Save Project</Button>\n              <Button onClick={exportMarkdown} variant="secondary" title="Export manuscript as Markdown">Markdown</Button>\n              <Button onClick={downloadAsText} variant="secondary" title="Download as .txt">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
                 </svg>
