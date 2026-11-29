@@ -323,7 +323,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
           className="hidden"
           aria-label="Open AetherScribe project"
         />
-        <div className="flex items-center gap-4">\n          <Button type="button" variant="secondary" onClick={() => setIsAISettingsOpen(true)} title="Configure AI provider and API key">AI Settings</Button>
+        <div className="flex items-center gap-4">
+          <Button type="button" variant="secondary" onClick={() => setIsAISettingsOpen(true)} title="Configure AI provider and API key">AI Settings</Button>
           {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
