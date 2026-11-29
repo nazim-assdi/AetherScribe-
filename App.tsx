@@ -4,8 +4,10 @@ import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from 
 import { generateBookStructure, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
+import GeminiKeyDrawer from './components/GeminiKeyDrawer';
 
 const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
+const GEMINI_KEY_STORAGE = 'aetherscribe.gemini.key.v1';
 
 const loadWorkspace = () => {
   try {
@@ -37,6 +39,8 @@ const App: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bookConfig, setBookConfig] = useState<BookConfig>(initialWorkspace.bookConfig);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
+  const [isGeminiKeyOpen, setIsGeminiKeyOpen] = useState(false);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || '');
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
@@ -58,6 +62,7 @@ const App: React.FC = () => {
 
   const startWriting = async () => {
     if (!topic.trim()) return;
+    if (!apiKey.trim()) { setIsGeminiKeyOpen(true); setErrorMessage('Add your Gemini API key before generating a book.'); return; }
     setIsConfigOpen(false);
     stopWritingRef.current = false;
     setErrorMessage(null);
@@ -69,7 +74,7 @@ const App: React.FC = () => {
       setBook(null);
       setStatus(GenerationState.GENERATING_TOC);
       const activeConfig = { ...bookConfig };
-      const structure = await generateBookStructure(topic, activeConfig, controller.signal);
+      const structure = await generateBookStructure(topic, activeConfig, controller.signal, apiKey);
       if (stopWritingRef.current) return;
       setLanguage(structure.language || 'English');
       
@@ -100,7 +105,8 @@ const App: React.FC = () => {
           prevSummary,
           activeConfig,
           controller.signal,
-          (length) => setCurrentChapterChars(length)
+          (length) => setCurrentChapterChars(length),
+          apiKey
         );
         
         if (stopWritingRef.current) break;
@@ -307,7 +313,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
           aria-label="Open AetherScribe project"
         />
         <div className="flex items-center gap-4">
-          <span title="AI requests are securely processed by the Render backend." className="hidden sm:inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300">Render AI Backend</span>
+          <button type="button" onClick={() => setIsGeminiKeyOpen(true)} title="Manage your Gemini API key" className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"><span className="h-2 w-2 rounded-full bg-emerald-400"></span>{apiKey ? "Gemini API ••••••••" : "Add Gemini API Key"}</button>
           {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
@@ -364,6 +370,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
       </nav>
 
       {/* Configuration Slide-Over Drawer */}
+      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKey={apiKey} onSave={(value) => { const clean = value.trim(); setApiKey(clean); if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean); else localStorage.removeItem(GEMINI_KEY_STORAGE); }} onClose={() => setIsGeminiKeyOpen(false)} />
       <ConfigDrawer
         isOpen={isConfigOpen}
         config={bookConfig}
