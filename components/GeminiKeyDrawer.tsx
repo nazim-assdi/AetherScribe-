@@ -10,7 +10,8 @@ interface GeminiKeyDrawerProps {
 const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSave, onClose }) => {
   const [draft, setDraft] = useState(apiKey);
   const [visible, setVisible] = useState(false);
-  const [editing, setEditing] = useState(!apiKey);
+  const [editing, setEditing] = useState(true);
+  const [active, setActive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -18,10 +19,10 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
     if (isOpen) {
       setDraft(apiKey);
       setVisible(false);
-      setEditing(!apiKey);
+      setEditing(!active);
       setValidationError(null);
     }
-  }, [isOpen, apiKey]);
+  }, [isOpen, apiKey, active]);
 
   if (!isOpen) return null;
 
@@ -35,6 +36,7 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
         setValidationError(error);
         return;
       }
+      setActive(true);
       setEditing(false);
       setVisible(false);
     } catch (error) {
@@ -64,9 +66,9 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKey, onSav
             <p className="mb-2 text-sm font-semibold text-emerald-300">API key active</p>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm tracking-widest text-zinc-300">••••••••••••••••••••••••</code>
-              <button type="button" onClick={() => { setDraft(''); setEditing(true); }} className="rounded-lg border border-zinc-700 px-3 py-3 text-xs font-bold text-zinc-200 hover:bg-zinc-800">Change</button>
+              <button type="button" onClick={() => { setActive(false); setDraft(apiKey); setEditing(true); }} className="rounded-lg border border-zinc-700 px-3 py-3 text-xs font-bold text-zinc-200 hover:bg-zinc-800">Change</button>
             </div>
-            <button type="button" onClick={() => { onSave(''); setDraft(''); setEditing(true); }} className="mt-4 text-xs font-semibold text-red-400 hover:text-red-300">Remove saved key</button>
+            <button type="button" onClick={() => { setActive(false); onSave('').catch(() => undefined); setDraft(''); setEditing(true); }} className="mt-4 text-xs font-semibold text-red-400 hover:text-red-300">Remove saved key</button>
           </div>
         ) : (
           <div>
