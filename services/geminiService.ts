@@ -70,7 +70,7 @@ export const generateChapterContent = async (
     body: JSON.stringify({
       apiKey,
       bookTitle,
-      chapterTitle:
+      chapterTitle,
       language,
       prevSummary,
       tone: config?.tone,
