@@ -421,6 +421,15 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   </div>
                 )}
 
+                {status === GenerationState.STOPPED && (
+                  <div className="mt-10 p-5 bg-amber-500/5 border border-amber-500/20 rounded-2xl">
+                    <p className="text-amber-300 text-sm font-black mb-2">Writing Paused</p>
+                    <p className="text-zinc-400 text-xs leading-relaxed">
+                      {book?.chapters.length ?? 0} of {book?.tableOfContents.length ?? 0} chapters are saved. Export the current draft or start a new manuscript.
+                    </p>
+                  </div>
+                )}
+
                 {status === GenerationState.ERROR && (
                   <div className="mt-10 p-5 bg-red-500/5 border border-red-500/20 rounded-2xl animate-in zoom-in-95 duration-300">
                     <p className="text-red-400 text-sm font-black mb-2">{status === GenerationState.STOPPED ? 'Writing Paused' : 'Generation Error'}</p>
