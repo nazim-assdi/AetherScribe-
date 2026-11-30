@@ -351,7 +351,13 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
     const aiSettings = resolveAISettings(req.body?.apiKey);
-    const prompt = `Act as a world-class literary editor at a major publishing house. A client wants a professional book on: "${topic}".
+    const prompt = `Act as a world-class Bengali-language book editor at a major publishing house. Create a professional book about: "${topic}".
+
+MANDATORY LANGUAGE REQUIREMENT:
+- Write the entire manuscript in Bengali (বাংলা) only, regardless of the language used in the topic or instructions.
+- All book titles, chapter titles, genre labels, descriptions, and other reader-facing text MUST be written in natural Bengali script.
+- Do not write English sentences or transliterated Banglish. Use English words only when a technical or proper term has no natural Bengali equivalent, and explain it in Bengali.
+- Use standard modern Bengali (প্রমিত চলিত বাংলা), with clear, polished phrasing suitable for Bangladeshi readers.
 
 Editorial Brief:
 - Writing Tone: ${tone}
@@ -360,14 +366,13 @@ Editorial Brief:
 ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
 Tasks:
-1. Detect the primary language of the input (Bengali, English, etc.).
-2. Design a deep, meaningful book structure in that same language, tailored to the requested writing tone and audience.
-3. Use a sophisticated, evocative title that fits the tone.
-4. The author name MUST be "Najim" (or "নাজিম" if the detected language is Bengali).
-5. Return EXACTLY ${chapterCount} chapter titles with a cohesive, useful progression.
-6. Ensure the book can be developed as a complete, publishable manuscript.
+1. Design a deep, meaningful Bengali book structure tailored to the requested writing tone and audience.
+2. Create a sophisticated, evocative Bengali title that fits the tone.
+3. The author name MUST be "নাজিম".
+4. Return EXACTLY ${chapterCount} Bengali chapter titles with a cohesive, useful progression.
+5. Ensure the outline can be developed as a complete, publishable Bengali manuscript.
 
-Output valid JSON only. All content must be in the detected language.`;
+Output valid JSON only. Every reader-facing string value in the JSON must be in Bengali. Set the language field to "Bengali".`;
     const text = await generateProviderText(aiSettings, prompt, {
       type: Type.OBJECT,
       properties: {
@@ -405,7 +410,7 @@ Output valid JSON only. All content must be in the detected language.`;
       author: typeof outline.author === "string" && outline.author.trim() ? outline.author.trim().slice(0, 200) : "Author",
       genre: typeof outline.genre === "string" && outline.genre.trim() ? outline.genre.trim().slice(0, 120) : "General",
       tableOfContents: titles,
-      language: typeof outline.language === "string" && outline.language.trim() ? outline.language.trim().slice(0, 100) : "English",
+      language: "Bengali",
     });
   } catch (error) {
     const status = extractErrorStatus(error);
@@ -429,7 +434,6 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   try {
     const rawBookTitle = req.body?.bookTitle;
     const rawChapterTitle = req.body?.chapterTitle;
-    const rawLanguage = req.body?.language;
     const rawPrevSummary = req.body?.prevSummary;
     const rawPartialContent = req.body?.partialContent;
 
@@ -444,8 +448,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const bookTitle = rawBookTitle.trim().slice(0, 500);
     const chapterTitle = rawChapterTitle.trim().slice(0, 500);
-    const language = typeof rawLanguage === "string" && rawLanguage.trim()
-      ? rawLanguage.trim().slice(0, 100) : "English";
+    const language = "Bengali";
     const prevSummary = typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
     const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 150000) : "";
     const tone = normalizeTone(req.body?.tone);
@@ -456,7 +459,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const buildChapterPrompt = (savedContent: string) => [
       'Write a professional, human-sounding literary chapter for the book "' + bookTitle + '".',
       'Chapter Title: "' + chapterTitle + '"',
-      "Language: " + language,
+      "Language: Bengali (বাংলা). This is mandatory and must never be changed.",
       "",
       "Editorial Brief:",
       "- Writing Tone: " + tone + " (maintain this voice consistently throughout the chapter)",
@@ -466,7 +469,9 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "Critical Writing Rules:",
       '- DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".',
       '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
-      '- If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).',
+      "- Write every sentence in natural, standard modern Bengali (প্রমিত চলিত বাংলা), using Bengali script. Do not switch to English or Banglish, even if the topic, book title, or source material is in English.",
+      "- Keep explanations, examples, quotations, headings, and the internal continuation summary in Bengali. Translate the meaning of English source material into fluent Bengali rather than copying English sentences.",
+      "- Use clear Bangladesh-appropriate Bengali vocabulary and correct spelling. Avoid archaic সাধুভাষা unless a quotation genuinely requires it.",
       "- Show, don't just tell.",
       "- The complete chapter must be at least 1000 words, including any previously saved part. Develop the chapter fully with meaningful detail, strong narrative progression, and no filler.",
       "- Structure with varied paragraph lengths.",
@@ -481,7 +486,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       ].join("\n") : "",
       prevSummary ? "Continuity from previous chapter: " + prevSummary : "",
       "",
-      "After the complete chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) for the next chapter. The marker and summary must not appear in the chapter prose."
+      "After the complete Bengali chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) written in Bengali for the next chapter. The marker and summary must not appear in the chapter prose."
     ].filter(Boolean).join("\n");
 
     const aiSettings = resolveAISettings(req.body?.apiKey);
