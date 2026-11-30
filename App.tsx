@@ -86,9 +86,7 @@ const loadWorkspace = () => {
     }
 
     const config = normalizeBookConfig(saved.bookConfig ?? book?.config);
-    const language = typeof saved.language === 'string' && saved.language.trim()
-      ? saved.language.trim().slice(0, 100)
-      : 'Bengali';
+    const language = 'Bengali';
     const candidateDraft = saved.partialChapter;
     const partialChapter =
       book &&
@@ -260,9 +258,7 @@ const App: React.FC = () => {
         ) {
           throw new Error('The AI returned an incomplete book outline. Your topic is saved; choose Retry Generation to try again.');
         }
-        activeLanguage = typeof structure.language === 'string' && structure.language.trim()
-          ? structure.language.trim().slice(0, 100)
-          : 'Bengali';
+        activeLanguage = 'Bengali';
         setLanguage(activeLanguage);
         activeBook = {
           title: structure.title.trim().slice(0, 500),
