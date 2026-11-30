@@ -328,9 +328,11 @@ const App: React.FC = () => {
       {/* Top Header / Navigation */}
       <nav className="no-print bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between sticky top-0 z-50 shadow-md">
         <div className="flex items-center gap-3 cursor-pointer group" onClick={reset}>
-          <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center group-hover:bg-indigo-500 transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          <div className="w-10 h-10 bg-zinc-800 border border-zinc-700 rounded-xl flex items-center justify-center group-hover:bg-zinc-700 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-zinc-100" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-label="AetherScribe book icon">
+              <path d="M12 6.5c-2.2-1.5-5.2-1.8-8-.8v12c2.8-.9 5.8-.7 8 .8 2.2-1.5 5.2-1.7 8-.8v-12c-2.8-1-5.8-.7-8 .8Z" />
+              <path d="M12 6.5v12" />
+              <path d="M6.5 9.4 9 10M6.5 12.4 9 13M17.5 9.4 15 10M17.5 12.4 15 13" />
             </svg>
           </div>
           <div>

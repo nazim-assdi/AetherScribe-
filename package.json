@@ -53,7 +53,8 @@
           ]
         }
       ],
-      "artifactName": "AetherScribe-Setup-${version}-${arch}.${ext}"
+      "artifactName": "AetherScribe-Setup-${version}-${arch}.${ext}",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
