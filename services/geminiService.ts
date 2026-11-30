@@ -52,6 +52,7 @@ export const generateBookStructure = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       topic,
+      language: "Bengali",
       apiKey,
       tone: config?.tone,
       targetAudience: config?.targetAudience,
@@ -75,7 +76,7 @@ export const generateBookStructure = async (
     author: typeof data.author === 'string' ? data.author : 'Author',
     genre: typeof data.genre === 'string' ? data.genre : 'General',
     tableOfContents: data.tableOfContents.map((title) => title.trim()),
-    language: typeof data.language === 'string' && data.language.trim() ? data.language : 'English',
+    language: "Bengali",
   };
 };
 
