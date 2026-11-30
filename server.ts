@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import express from "express";
 import type { Request, Response } from "express";
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 
 if (!process.env.GEMINI_API_KEY) {
   dotenv.config({ path: ".env.local" });
@@ -50,7 +50,6 @@ async function generateProviderText(
     model,
     contents: prompt,
     config: {
-      thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
       responseMimeType: "application/json",
       ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
     },
@@ -538,7 +537,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
             ai.models.generateContentStream({
               model,
               contents: buildChapterPrompt(resumableContent),
-              config: { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
+              config: {},
             })
           );
 
