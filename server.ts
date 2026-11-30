@@ -59,17 +59,20 @@ async function generateProviderText(
 }
 
 function isDailyQuotaError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
+  const message = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase();
   return (
-    msg.includes("GenerateRequestsPerDay") ||
-    msg.includes("PerDay") ||
-    msg.includes("limit exceeded on Free Tier")
+    message.includes("generaterequestsperday") ||
+    message.includes("perday") ||
+    message.includes("limit exceeded on free tier") ||
+    message.includes("daily request quota")
   );
 }
 
 function isModelOverloaded(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
-  return extractErrorStatus(error) === 503 ||
+  const status = extractErrorStatus(error);
+  return status === 503 ||
+    (status === 429 && !isDailyQuotaError(error)) ||
     /high demand|temporarily overloaded|service unavailable|\bUNAVAILABLE\b/i.test(message);
 }
 
@@ -171,7 +174,10 @@ function extractErrorMessage(error: unknown): string {
     return "Gemini is temporarily experiencing high demand. AetherScribe retried the primary model and its fallback, but both are currently busy. Your saved writing progress is safe; choose Continue Writing to retry.";
   }
   if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
-    return "The selected AI provider rate limit or quota was reached. Check your provider dashboard and billing/quota settings.";
+    if (isDailyQuotaError(error)) {
+      return "The Gemini daily request quota has been reached for this API key. Your saved writing progress is safe; check your Google AI Studio quota or billing settings before continuing.";
+    }
+    return "Gemini is temporarily rate-limiting this API key. AetherScribe retried and checked the fallback model; please try again shortly.";
   }
   if (status === 401 || status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
     return "Gemini rejected this API key. Check that it was created in Google AI Studio and that the Gemini API is enabled for its Google Cloud project.";
@@ -206,6 +212,7 @@ function parseModelJson<T>(raw: string): T {
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
 app.use(express.json({ limit: "1mb" }));
 
 const configuredCorsOrigins = new Set(
@@ -378,8 +385,29 @@ Output valid JSON only. All content must be in the detected language.`;
       return;
     }
 
-    const parsed = parseModelJson(text);
-    res.json(parsed);
+    const parsed = parseModelJson<unknown>(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new HttpError(502, "The AI returned an invalid book outline. Please retry generation.");
+    }
+    const outline = parsed as Record<string, unknown>;
+    const titles = Array.isArray(outline.tableOfContents)
+      ? outline.tableOfContents
+          .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+          .map((item) => item.trim().slice(0, 300))
+      : [];
+    if (
+      typeof outline.title !== "string" || !outline.title.trim() ||
+      titles.length !== chapterCount
+    ) {
+      throw new HttpError(502, "The AI returned an incomplete book outline. Your topic is safe; please retry generation.");
+    }
+    res.json({
+      title: outline.title.trim().slice(0, 500),
+      author: typeof outline.author === "string" && outline.author.trim() ? outline.author.trim().slice(0, 200) : "Author",
+      genre: typeof outline.genre === "string" && outline.genre.trim() ? outline.genre.trim().slice(0, 120) : "General",
+      tableOfContents: titles,
+      language: typeof outline.language === "string" && outline.language.trim() ? outline.language.trim().slice(0, 100) : "English",
+    });
   } catch (error) {
     const status = extractErrorStatus(error);
     const message = extractErrorMessage(error);
@@ -420,7 +448,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const language = typeof rawLanguage === "string" && rawLanguage.trim()
       ? rawLanguage.trim().slice(0, 100) : "English";
     const prevSummary = typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
-    const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 50000) : "";
+    const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 150000) : "";
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
@@ -483,56 +511,107 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     let lastProgressAt = 0;
     let completed = false;
     let lastModelError: unknown = null;
+    const maxTokenContinuationsPerModel = 2;
+
+    const emitProgress = (content: string, model: string, fallback = false) => {
+      if (clientDisconnected || res.writableEnded) return;
+      res.write("data: " + JSON.stringify({
+        type: "progress",
+        content,
+        length: content.length,
+        model,
+        ...(fallback ? { fallback: true } : {}),
+      }) + "\n\n");
+    };
 
     for (let modelIndex = 0; modelIndex < modelSequence.length; modelIndex++) {
-      if (clientDisconnected) break;
       const model = modelSequence[modelIndex];
-      generatedText = "";
-      try {
-        const stream = await withRetry(() =>
-          ai.models.generateContentStream({
-            model,
-            contents: buildChapterPrompt(resumableContent),
-            config: { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
-          })
-        );
+      let tokenContinuationCount = 0;
+      let advanceToFallback = false;
 
-        for await (const chunk of stream) {
-          if (clientDisconnected) break;
-          const chunkText = chunk.text ?? "";
-          if (!chunkText) continue;
+      while (!completed && !clientDisconnected && !advanceToFallback) {
+        generatedText = "";
+        let finishReason = "";
 
-          generatedText += chunkText;
-          const markerIndex = generatedText.indexOf(summaryMarker);
-          const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
-          const now = Date.now();
+        try {
+          const stream = await withRetry(() =>
+            ai.models.generateContentStream({
+              model,
+              contents: buildChapterPrompt(resumableContent),
+              config: { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
+            })
+          );
 
-          if (now - lastProgressAt >= 350) {
-            const combinedContent = joinChapterContinuation(resumableContent, generatedChapterText);
-            res.write("data: " + JSON.stringify({ type: "progress", content: combinedContent, length: combinedContent.length, model }) + "\n\n");
-            lastProgressAt = now;
+          for await (const chunk of stream) {
+            if (clientDisconnected) break;
+            const candidateReason = chunk.candidates?.[0]?.finishReason;
+            if (candidateReason) finishReason = String(candidateReason);
+
+            const chunkText = chunk.text ?? "";
+            if (!chunkText) continue;
+
+            generatedText += chunkText;
+            const markerIndex = generatedText.indexOf(summaryMarker);
+            const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+            const now = Date.now();
+
+            if (now - lastProgressAt >= 350) {
+              emitProgress(joinChapterContinuation(resumableContent, generatedChapterText), model);
+              lastProgressAt = now;
+            }
           }
+
+          if (clientDisconnected) break;
+
+          const markerIndex = generatedText.indexOf(summaryMarker);
+          if (finishReason.toUpperCase() === "MAX_TOKENS" && markerIndex < 0) {
+            const partialOutput = generatedText.trim();
+            if (!partialOutput) {
+              throw new HttpError(502, "Gemini stopped at its output limit without returning chapter text.");
+            }
+
+            resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+            if (resumableContent.length > 150000) {
+              throw new HttpError(502, "This chapter has reached the safe resume size limit. Its saved text is preserved; continue in a new chapter or shorten the chapter brief.");
+            }
+
+            emitProgress(resumableContent, model);
+            lastProgressAt = Date.now();
+
+            if (tokenContinuationCount < maxTokenContinuationsPerModel) {
+              tokenContinuationCount += 1;
+              continue;
+            }
+
+            if (modelIndex < modelSequence.length - 1) {
+              console.warn("Chapter reached the model output limit repeatedly; continuing with fallback:", modelSequence[modelIndex + 1]);
+              advanceToFallback = true;
+              break;
+            }
+
+            throw new HttpError(
+              502,
+              "The chapter reached the model output limit repeatedly. Its latest text is saved; choose Continue Writing to resume safely."
+            );
+          }
+
+          completed = true;
+          break;
+        } catch (modelError) {
+          lastModelError = modelError;
+          if (!isModelOverloaded(modelError) || modelIndex === modelSequence.length - 1) throw modelError;
+
+          const markerIndex = generatedText.indexOf(summaryMarker);
+          const partialOutput = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+          resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+          console.warn("Gemini model overloaded; continuing saved chapter with fallback:", modelSequence[modelIndex + 1]);
+          emitProgress(resumableContent, modelSequence[modelIndex + 1], true);
+          advanceToFallback = true;
         }
-
-        if (clientDisconnected) break;
-        completed = true;
-        break;
-      } catch (modelError) {
-        lastModelError = modelError;
-        if (!isModelOverloaded(modelError) || modelIndex === modelSequence.length - 1) throw modelError;
-
-        const markerIndex = generatedText.indexOf(summaryMarker);
-        const partialOutput = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
-        resumableContent = joinChapterContinuation(resumableContent, partialOutput);
-        console.warn("Gemini model overloaded; continuing saved chapter with fallback:", modelSequence[modelIndex + 1]);
-        res.write("data: " + JSON.stringify({
-          type: "progress",
-          content: resumableContent,
-          length: resumableContent.length,
-          model: modelSequence[modelIndex + 1],
-          fallback: true
-        }) + "\n\n");
       }
+
+      if (completed || clientDisconnected) break;
+      if (!advanceToFallback) break;
     }
 
     if (heartbeat) {
@@ -545,7 +624,9 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       return;
     }
 
-    if (!completed) throw lastModelError ?? new HttpError(503, "Gemini is temporarily unavailable.");
+    if (!completed) {
+      throw lastModelError ?? new HttpError(503, "Gemini is temporarily unavailable. Your chapter progress is saved.");
+    }
 
     const markerIndex = generatedText.indexOf(summaryMarker);
     const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
@@ -597,6 +678,19 @@ async function startServer() {
       res.sendFile(path.join(distDir, "index.html"));
     });
   }
+
+  // Return JSON errors for malformed API requests instead of Express' HTML error page.
+  app.use((error: unknown, _req: Request, res: Response, next: (error?: unknown) => void) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const status = error instanceof SyntaxError ? 400 : extractErrorStatus(error);
+    const message = error instanceof SyntaxError
+      ? "The request body contains invalid JSON."
+      : extractErrorMessage(error);
+    res.status(status).json({ error: message });
+  });
 
   app.listen(port, process.env.HOST || "0.0.0.0", () => {
     console.log(`AetherScribe server listening on http://0.0.0.0:${port}`);

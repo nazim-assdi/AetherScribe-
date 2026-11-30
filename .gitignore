@@ -29,3 +29,6 @@ dist-server/
 .env
 .env.*
 !.env.example
+
+# Generated Windows icon resource
+/build/icon.ico

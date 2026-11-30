@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
@@ -97,26 +97,48 @@ async function createWindow() {
     }
   });
 
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://aistudio.google.com/') || url.startsWith('https://ai.google.dev/')) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('http://127.0.0.1:4179/')) event.preventDefault();
+  });
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => { mainWindow = null; });
   await mainWindow.loadURL('http://127.0.0.1:4179');
 }
 
-app.whenReady().then(createWindow).catch(async (error) => {
-  console.error(error);
-  await dialog.showMessageBox({
-    type: 'error',
-    title: 'AetherScribe could not start',
-    message: error.message || 'The desktop studio failed to start.',
-    detail: 'Check your installation and try again.'
-  });
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+
+if (!hasSingleInstanceLock) {
   app.quit();
-});
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow().catch(console.error);
-});
+  app.whenReady().then(createWindow).catch(async (error) => {
+    console.error(error);
+    await dialog.showMessageBox({
+      type: 'error',
+      title: 'AetherScribe could not start',
+      message: error.message || 'The desktop studio failed to start.',
+      detail: 'Check your installation and try again.'
+    });
+    app.quit();
+  });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow().catch(console.error);
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

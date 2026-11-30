@@ -62,7 +62,21 @@ export const generateBookStructure = async (
   });
 
   if (!response.ok) throw new Error(await parseErrorResponse(response));
-  return (await response.json()) as BookStructureResponse;
+  const data = await response.json() as Partial<BookStructureResponse>;
+  if (
+    typeof data.title !== 'string' || !data.title.trim() ||
+    !Array.isArray(data.tableOfContents) ||
+    data.tableOfContents.some((item) => typeof item !== 'string' || !item.trim())
+  ) {
+    throw new Error('The AI returned an incomplete book outline. Your topic is saved; retry generation.');
+  }
+  return {
+    title: data.title.trim(),
+    author: typeof data.author === 'string' ? data.author : 'Author',
+    genre: typeof data.genre === 'string' ? data.genre : 'General',
+    tableOfContents: data.tableOfContents.map((title) => title.trim()),
+    language: typeof data.language === 'string' && data.language.trim() ? data.language : 'English',
+  };
 };
 
 export const generateChapterContent = async (
@@ -105,29 +119,65 @@ export const generateChapterContent = async (
   let finalResult: ChapterContentResponse | null = null;
   const newline = String.fromCharCode(10);
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split(newline + newline);
-    buffer = events.pop() ?? "";
+  const consumeEvent = (rawEvent: string) => {
+    const data = rawEvent
+      .split(newline)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join(newline);
+    if (!data.trim()) return;
 
-    for (const rawEvent of events) {
-      for (const line of rawEvent.split(newline)) {
-        if (!line.startsWith("data:")) continue;
-        const payloadStr = line.slice(5).trim();
-        if (!payloadStr) continue;
-        const payload = JSON.parse(payloadStr) as
-          | { type: "progress"; content: string; length: number }
-          | { type: "result"; data: ChapterContentResponse }
-          | { type: "error"; error: string };
-        if (payload.type === "progress" && typeof payload.content === "string") onProgress?.(payload.content);
-        if (payload.type === "error") throw new Error(payload.error || "Chapter generation failed.");
-        if (payload.type === "result") finalResult = payload.data;
-      }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(data);
+    } catch {
+      throw new Error("The chapter stream returned an invalid event. Your saved draft is safe; retry Continue Writing.");
     }
+    if (!payload || typeof payload !== 'object') return;
+
+    const event = payload as {
+      type?: string;
+      content?: unknown;
+      data?: { content?: unknown; summary?: unknown };
+      error?: unknown;
+    };
+
+    if (event.type === "progress" && typeof event.content === "string") {
+      onProgress?.(event.content);
+      return;
+    }
+    if (event.type === "error") {
+      throw new Error(typeof event.error === 'string' ? event.error : "Chapter generation failed.");
+    }
+    if (event.type === "result") {
+      if (typeof event.data?.content !== 'string' || !event.data.content.trim()) {
+        throw new Error("The chapter stream completed without usable chapter text.");
+      }
+      finalResult = {
+        content: event.data.content,
+        summary: typeof event.data.summary === 'string' ? event.data.summary : '',
+      };
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split(newline + newline);
+      buffer = events.pop() ?? "";
+      for (const rawEvent of events) consumeEvent(rawEvent);
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) consumeEvent(buffer);
+  } finally {
+    reader.releaseLock();
   }
 
-  if (!finalResult) throw new Error("Chapter stream ended before completing.");
+  if (!finalResult) {
+    throw new Error("Chapter stream ended before completing. Your saved draft is safe; choose Continue Writing to resume.");
+  }
   return finalResult;
 };

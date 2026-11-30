@@ -1,78 +1,65 @@
 # AetherScribe — Professional AI Book Writing Studio
 
-AetherScribe is a web and Windows desktop writing studio for planning, drafting, organizing, and exporting book manuscripts with Gemini.
+AetherScribe is an AI-assisted book writing workspace for planning a manuscript, drafting chapters, preserving interrupted writing, and exporting print-ready files.
 
-## Current capabilities
+## Features
 
-- AI-generated book architecture and chapter drafts (3–12 chapters)
-- Editorial tone, audience, and custom style direction
-- Chapter-to-chapter continuity summaries
-- Browser workspace autosave and recovery
-- Portable project JSON, Markdown, and plain-text manuscript exports
-- Print-to-PDF layout
-- Express API with request-size limits, per-IP rate limiting, CORS for the desktop client, and a health endpoint
-- Windows x64 installer built with Electron
+- AI-generated book outlines with 3–12 chapters
+- Six editorial tones, audience targeting, and a custom style direction
+- High-thinking chapter generation with chapter-to-chapter summaries
+- Streaming chapter drafts with automatic workspace checkpoints
+- Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
+- Word-compatible DOC export and print-to-PDF
+- Windows x64 Electron installer
 
-## Requirements
+## AI models
 
-- Node.js 22 or newer
-- A Gemini API key configured on the backend
-- Windows x64 for the packaged desktop installer
+The local Windows and development server use gemini-3.8-flash as the primary model and gemini-3.6-flash as a capacity fallback. Both use HIGH thinking. Temporary model-capacity errors receive exponential-backoff retries. Daily quota exhaustion is reported separately and is not retried indefinitely.
 
-## AI backend and API key security
+## API key handling
 
-The published Web app and Windows EXE send AI requests to the Render backend:
+- **Windows desktop:** the key is entered by the user, verified, encrypted through Electron's OS secure storage, and kept in the Windows user profile. The app calls its bundled API server on the local loopback address.
+- **Browser edition:** the key is kept in the active tab's memory and sent to the hosted API over HTTPS for verification and generation. Reloading the page requires entering the key again.
+- API keys are not written into manuscript checkpoints or Word/PDF exports.
 
-`https://aetherscribe-api-srai.onrender.com`
+The app does not require a Gemini key to be committed to this repository.
 
-Set these variables in **Render Dashboard → your AetherScribe service → Environment**:
+## Resume and workspace recovery
 
-- `GEMINI_API_KEY`: your Gemini API key (keep this secret in Render)
-- `GEMINI_MODEL`: `gemini-2.5-flash`
+A workspace checkpoint contains the book outline, completed chapters, language, editorial settings, and (while a chapter is being generated) the latest chapter text received by the app. Checkpoints are saved in the browser's local storage or the Windows app's local profile.
 
-The API key is read only by the server process. It is not requested by the app, saved in browser local storage, included in project exports, or bundled into the Windows installer. Do not add the production key to frontend files or the desktop app.
+Choose **Continue Writing** after reopening the app or after a recoverable generation error. Completed chapters are not regenerated. When a model response hits its output limit, the bundled server continues from the accumulated chapter text; if the service stops before completion, the app resumes from its last received checkpoint. Text that never reached the app cannot be guaranteed to survive a sudden connection or process loss.
 
-The Blueprint configures CORS for the packaged desktop app's local origin. The Render-hosted Web app uses its own same-origin API.
+## Browser and Render deployment
 
-## Run the web app locally
+The browser edition calls:
 
-For local backend development only, create `.env.local` in the repository root:
+https://aetherscribe-api-srai.onrender.com
 
-```env
-GEMINI_API_KEY=your_local_development_key
-GEMINI_MODEL=gemini-2.5-flash
-```
+The latest fallback, streaming-resume, and request-handling changes in this repository must also be deployed to the Render service before the hosted browser edition receives them. The Render service was not changed as part of local Windows app maintenance.
 
-Then run:
+## Run locally
+
+Requirements: Node.js 22 or newer.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000. The local development server uses its local backend and the key in `.env.local`; this file must not be committed.
+Open http://localhost:3000. Enter your Gemini API key in Settings.
 
-## Build the Windows installer
+## Build Windows x64 installer
 
 ```bash
 npm install
+npm run lint
 npm run build:desktop
 ```
 
-The installer is written to `release/`. The current desktop target is Windows x64. Production desktop builds use the configured Render API URL and do not need a local `.env` file or a Gemini key on the user's PC.
+The Windows installer is written to release/. GitHub Actions runs the type-check and Windows installer build and uploads the installer as an artifact.
 
-GitHub Actions also uploads a web bundle containing the built frontend and Express server source.
+## Export notes
 
-## Workspace and privacy
-
-The browser edition autosaves the current manuscript to that browser's local storage. The desktop edition uses its own local browser profile. Use **Project** to download a portable JSON project backup.
-
-The built-in rate limiter is an in-memory safeguard for one app process, not a replacement for production authentication, distributed rate limiting, or per-user quotas on a public multi-user service.
-
-## API health check
-
-Visit `https://aetherscribe-api-srai.onrender.com/api/health` to inspect service status, model name, and whether a key is configured. The endpoint never returns the key.
-
-## Build automation
-
-GitHub Actions builds the web bundle and Windows x64 installer and publishes them as workflow artifacts.
+- **Word DOC** creates a Word-compatible HTML .doc file; it is not an OOXML .docx file.
+- **PDF / Print** opens the system print dialog. Select “Save as PDF” as the destination.
