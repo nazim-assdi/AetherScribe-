@@ -538,8 +538,8 @@ const App: React.FC = () => {
                     <p className="text-zinc-400 text-xs leading-relaxed mb-4">
                       {errorMessage || 'An error occurred while generating the book.'}{partialChapter ? ` Saved draft: Chapter ${partialChapter.index + 1} · ${partialChapter.content.length.toLocaleString()} characters. Continue Writing resumes from here.` : ''}
                     </p>
-                    <Button onClick={reset} variant="secondary" className="w-full text-xs">
-                      Start Over
+                    <Button onClick={startWriting} variant="primary" className="w-full text-xs">
+                      Continue Writing
                     </Button>
                   </div>
                 )}
@@ -563,7 +563,7 @@ const App: React.FC = () => {
                   <div className="flex flex-col items-center justify-center h-[60vh] text-center max-w-md mx-auto">
                     <p className="text-xl font-bold text-zinc-800 mb-3 title-font">Unable to Generate Book</p>
                     <p className="text-sm text-zinc-600 mb-6">{errorMessage || 'An unexpected error occurred. Please try again.'}</p>
-                    <Button onClick={reset} variant="primary">Try Again</Button>
+                    <Button onClick={startWriting} variant="primary">Retry Generation</Button>
                   </div>
                 )}
 

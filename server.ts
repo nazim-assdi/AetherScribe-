@@ -46,8 +46,8 @@ async function generateProviderText(
   responseSchema?: unknown
 ): Promise<string> {
   const ai = getGeminiClient(settings.apiKey);
-  const response = await withRetry(() => ai.models.generateContent({
-    model: settings.model,
+  const response = await withModelFallback(settings, (model) => ai.models.generateContent({
+    model,
     contents: prompt,
     config: {
       thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
@@ -67,7 +67,28 @@ function isDailyQuotaError(error: unknown): boolean {
   );
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+function isModelOverloaded(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return extractErrorStatus(error) === 503 ||
+    /high demand|temporarily overloaded|service unavailable|\\bUNAVAILABLE\\b/i.test(message);
+}
+
+function getRetryAfterMs(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const candidate = error as {
+    headers?: { get?: (name: string) => string | null };
+    response?: { headers?: { get?: (name: string) => string | null } };
+  };
+  const headers = candidate.headers ?? candidate.response?.headers;
+  const value = headers?.get?.("retry-after");
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(30000, seconds * 1000);
+  const dateMs = Date.parse(value);
+  return Number.isFinite(dateMs) ? Math.max(0, Math.min(30000, dateMs - Date.now())) : null;
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -76,11 +97,13 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
       lastError = error;
       const status = extractErrorStatus(error);
       const isRetryable =
-        (status === 500 || status === 503 || (status === 429 && !isDailyQuotaError(error)));
-      if (!isRetryable || attempt === maxRetries) {
-        throw error;
-      }
-      const delayMs = 500 * Math.pow(2, attempt);
+        status === 408 || status === 500 || status === 502 || status === 503 ||
+        status === 504 || (status === 429 && !isDailyQuotaError(error));
+      if (!isRetryable || attempt === maxRetries) throw error;
+      const retryAfter = getRetryAfterMs(error);
+      const exponentialDelay = Math.min(12000, 1000 * Math.pow(2, attempt));
+      const jitter = Math.floor(Math.random() * 650);
+      const delayMs = retryAfter ?? exponentialDelay + jitter;
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
@@ -88,15 +111,50 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
 }
 
 function extractErrorStatus(error: unknown): number {
-  if (error instanceof HttpError) {
-    return error.status;
-  }
+  if (error instanceof HttpError) return error.status;
   if (typeof error === "object" && error !== null) {
-    const err = error as { status?: unknown; statusCode?: unknown };
-    if (typeof err.status === "number") return err.status;
-    if (typeof err.statusCode === "number") return err.statusCode;
+    const err = error as {
+      status?: unknown;
+      statusCode?: unknown;
+      code?: unknown;
+      response?: { status?: unknown };
+    };
+    for (const value of [err.status, err.statusCode, err.response?.status, err.code]) {
+      if (typeof value === "number" && value >= 100 && value <= 599) return value;
+      if (typeof value === "string" && /^\\d{3}$/.test(value)) return Number(value);
+      if (typeof value === "string" && value.toUpperCase() === "UNAVAILABLE") return 503;
+    }
   }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/\\b503\\b|high demand|temporarily overloaded|\\bUNAVAILABLE\\b/i.test(message)) return 503;
+  if (/\\b429\\b|RESOURCE_EXHAUSTED/i.test(message)) return 429;
   return 500;
+}
+
+async function withModelFallback<T>(
+  settings: ResolvedAISettings,
+  operation: (model: string) => Promise<T>
+): Promise<T> {
+  try {
+    return await withRetry(() => operation(settings.model));
+  } catch (primaryError) {
+    if (!isModelOverloaded(primaryError)) throw primaryError;
+    const fallbackModels = ["gemini-3.6-flash"];
+    let lastError: unknown = primaryError;
+    for (const fallbackModel of fallbackModels) {
+      try {
+        console.warn("Primary Gemini model is at capacity; trying fallback model:", fallbackModel);
+        return await withRetry(() => operation(fallbackModel), 2);
+      } catch (fallbackError) {
+        lastError = fallbackError;
+        if (!isModelOverloaded(fallbackError)) throw fallbackError;
+      }
+    }
+    throw new HttpError(
+      503,
+      "Gemini is temporarily at capacity on the primary and fallback models. Your manuscript progress is saved; please use Continue Writing to retry shortly."
+    );
+  }
 }
 
 function redactSecrets(value: string): string {
@@ -109,6 +167,9 @@ function extractErrorMessage(error: unknown): string {
   const raw = redactSecrets(error instanceof Error ? error.message : String(error ?? ""));
   const status = extractErrorStatus(error);
 
+  if (status === 503 || isModelOverloaded(error)) {
+    return "Gemini is temporarily experiencing high demand. AetherScribe retried the primary model and its fallback, but both are currently busy. Your saved writing progress is safe; choose Continue Writing to retry.";
+  }
   if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
     return "The selected AI provider rate limit or quota was reached. Check your provider dashboard and billing/quota settings.";
   }
@@ -365,7 +426,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const customNote = normalizeCustomNote(req.body?.customNote);
     const summaryMarker = "[[AETHER_SUMMARY]]";
 
-    const prompt = [
+    const buildChapterPrompt = (savedContent: string) => [
       'Write a professional, human-sounding literary chapter for the book "' + bookTitle + '".',
       'Chapter Title: "' + chapterTitle + '"',
       "Language: " + language,
@@ -380,15 +441,15 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
       '- If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).',
       "- Show, don't just tell.",
-      "- The complete chapter must be at least 1000 words, including any previously saved part. Develop it fully with meaningful detail, strong narrative progression, and no filler.",
+      "- The complete chapter must be at least 1000 words, including any previously saved part. Develop the chapter fully with meaningful detail, strong narrative progression, and no filler.",
       "- Structure with varied paragraph lengths.",
       "- Output only the chapter prose. Do not add a title, preface, progress note, or repeated heading.",
-      partialContent ? [
+      savedContent ? [
         "",
         "RESUME THE EXISTING PARTIAL CHAPTER:",
         "The following text is already saved in the manuscript. Continue immediately after its final words. Do not repeat, paraphrase, rewrite, summarize, or reproduce any part of it. Continue naturally in the same voice and keep all established facts and details consistent.",
         "<saved_chapter_so_far>",
-        partialContent,
+        savedContent,
         "</saved_chapter_so_far>"
       ].join("\n") : "",
       prevSummary ? "Continuity from previous chapter: " + prevSummary : "",
@@ -416,30 +477,61 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\n\n");
     }, 5000);
 
-    const stream = await withRetry(() =>
-      ai.models.generateContentStream({
-        model: aiSettings.model,
-        contents: prompt,
-        config: { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
-      })
-    );
-
+    const modelSequence = [aiSettings.model, "gemini-3.6-flash"];
+    let resumableContent = partialContent;
     let generatedText = "";
     let lastProgressAt = 0;
-    for await (const chunk of stream) {
+    let completed = false;
+    let lastModelError: unknown = null;
+
+    for (let modelIndex = 0; modelIndex < modelSequence.length; modelIndex++) {
       if (clientDisconnected) break;
-      const chunkText = chunk.text ?? "";
-      if (!chunkText) continue;
+      const model = modelSequence[modelIndex];
+      generatedText = "";
+      try {
+        const stream = await withRetry(() =>
+          ai.models.generateContentStream({
+            model,
+            contents: buildChapterPrompt(resumableContent),
+            config: { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
+          })
+        );
 
-      generatedText += chunkText;
-      const markerIndex = generatedText.indexOf(summaryMarker);
-      const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
-      const now = Date.now();
+        for await (const chunk of stream) {
+          if (clientDisconnected) break;
+          const chunkText = chunk.text ?? "";
+          if (!chunkText) continue;
 
-      if (now - lastProgressAt >= 350) {
-        const combinedContent = joinChapterContinuation(partialContent, generatedChapterText);
-        res.write("data: " + JSON.stringify({ type: "progress", content: combinedContent, length: combinedContent.length }) + "\n\n");
-        lastProgressAt = now;
+          generatedText += chunkText;
+          const markerIndex = generatedText.indexOf(summaryMarker);
+          const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+          const now = Date.now();
+
+          if (now - lastProgressAt >= 350) {
+            const combinedContent = joinChapterContinuation(resumableContent, generatedChapterText);
+            res.write("data: " + JSON.stringify({ type: "progress", content: combinedContent, length: combinedContent.length, model }) + "\n\n");
+            lastProgressAt = now;
+          }
+        }
+
+        if (clientDisconnected) break;
+        completed = true;
+        break;
+      } catch (modelError) {
+        lastModelError = modelError;
+        if (!isModelOverloaded(modelError) || modelIndex === modelSequence.length - 1) throw modelError;
+
+        const markerIndex = generatedText.indexOf(summaryMarker);
+        const partialOutput = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+        resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+        console.warn("Gemini model overloaded; continuing saved chapter with fallback:", modelSequence[modelIndex + 1]);
+        res.write("data: " + JSON.stringify({
+          type: "progress",
+          content: resumableContent,
+          length: resumableContent.length,
+          model: modelSequence[modelIndex + 1],
+          fallback: true
+        }) + "\n\n");
       }
     }
 
@@ -453,10 +545,12 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       return;
     }
 
+    if (!completed) throw lastModelError ?? new HttpError(503, "Gemini is temporarily unavailable.");
+
     const markerIndex = generatedText.indexOf(summaryMarker);
     const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
     const summary = markerIndex >= 0 ? generatedText.slice(markerIndex + summaryMarker.length).trim() : "";
-    const content = joinChapterContinuation(partialContent, generatedChapterText).trim();
+    const content = joinChapterContinuation(resumableContent, generatedChapterText).trim();
 
     if (!content) {
       res.write("data: " + JSON.stringify({ type: "error", error: "Empty response received from model." }) + "\n\n");
@@ -485,7 +579,6 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     }
   }
 });
-
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;
   const isProduction = process.env.NODE_ENV === "production";
