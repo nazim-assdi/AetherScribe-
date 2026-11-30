@@ -55,9 +55,12 @@ const loadWorkspace = () => {
       Array.isArray(saved.book.tableOfContents) &&
       Array.isArray(saved.book.chapters)
     ) {
-      const tableOfContents = saved.book.tableOfContents
-        .filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
-        .map((item) => item.trim().slice(0, 300))
+      const rawTitles = saved.book.tableOfContents as unknown[];
+      const tableOfContents: string[] = rawTitles
+        .flatMap((item): string[] => {
+          if (typeof item !== 'string' || !item.trim()) return [];
+          return [item.trim().slice(0, 300)];
+        })
         .slice(0, 12);
       const chapters = saved.book.chapters
         .filter((item): item is Record<string, unknown> =>
