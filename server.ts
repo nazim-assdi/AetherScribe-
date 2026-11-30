@@ -448,7 +448,6 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const bookTitle = rawBookTitle.trim().slice(0, 500);
     const chapterTitle = rawChapterTitle.trim().slice(0, 500);
-    const language = "Bengali";
     const prevSummary = typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
     const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 150000) : "";
     const tone = normalizeTone(req.body?.tone);
