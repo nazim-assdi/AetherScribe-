@@ -70,7 +70,7 @@ function isDailyQuotaError(error: unknown): boolean {
 function isModelOverloaded(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
   return extractErrorStatus(error) === 503 ||
-    /high demand|temporarily overloaded|service unavailable|\\bUNAVAILABLE\\b/i.test(message);
+    /high demand|temporarily overloaded|service unavailable|\bUNAVAILABLE\b/i.test(message);
 }
 
 function getRetryAfterMs(error: unknown): number | null {
@@ -121,13 +121,13 @@ function extractErrorStatus(error: unknown): number {
     };
     for (const value of [err.status, err.statusCode, err.response?.status, err.code]) {
       if (typeof value === "number" && value >= 100 && value <= 599) return value;
-      if (typeof value === "string" && /^\\d{3}$/.test(value)) return Number(value);
+      if (typeof value === "string" && /^\d{3}$/.test(value)) return Number(value);
       if (typeof value === "string" && value.toUpperCase() === "UNAVAILABLE") return 503;
     }
   }
   const message = error instanceof Error ? error.message : String(error ?? "");
-  if (/\\b503\\b|high demand|temporarily overloaded|\\bUNAVAILABLE\\b/i.test(message)) return 503;
-  if (/\\b429\\b|RESOURCE_EXHAUSTED/i.test(message)) return 429;
+  if (/\b503\b|high demand|temporarily overloaded|\bUNAVAILABLE\b/i.test(message)) return 503;
+  if (/\b429\b|RESOURCE_EXHAUSTED/i.test(message)) return 429;
   return 500;
 }
 
