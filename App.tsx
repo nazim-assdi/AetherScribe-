@@ -63,7 +63,7 @@ const loadWorkspace = () => {
         })
         .slice(0, 12);
       const chapters = saved.book.chapters
-        .filter((item): item is Record<string, unknown> =>
+        .filter((item): item is Record<string, unknown> & { title: string; content: string } =>
           isRecord(item) && typeof item.title === 'string' && typeof item.content === 'string')
         .map((item, index): Chapter => ({
           id: typeof item.id === 'string' && item.id ? item.id : `restored-${index + 1}`,
