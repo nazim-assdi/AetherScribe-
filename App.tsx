@@ -35,7 +35,7 @@ const createEmptyWorkspace = () => ({
   topic: '',
   book: null as Book | null,
   bookConfig: { ...DEFAULT_BOOK_CONFIG },
-  language: 'English',
+  language: 'Bengali',
   partialChapter: null as PartialChapterDraft | null,
   status: GenerationState.IDLE,
 });
@@ -88,7 +88,7 @@ const loadWorkspace = () => {
     const config = normalizeBookConfig(saved.bookConfig ?? book?.config);
     const language = typeof saved.language === 'string' && saved.language.trim()
       ? saved.language.trim().slice(0, 100)
-      : 'English';
+      : (book ? 'Bengali' : 'Bengali');
     const candidateDraft = saved.partialChapter;
     const partialChapter =
       book &&
@@ -126,7 +126,7 @@ const App: React.FC = () => {
   const [topic, setTopic] = useState(initialWorkspace.topic);
   const [status, setStatus] = useState<GenerationState>(initialWorkspace.status);
   const [book, setBook] = useState<Book | null>(initialWorkspace.book);
-  const [language, setLanguage] = useState(initialWorkspace.language || 'English');
+  const [language, setLanguage] = useState(initialWorkspace.language || 'Bengali');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [currentChapterChars, setCurrentChapterChars] = useState(0);
     const [showPrintTip, setShowPrintTip] = useState(false);
@@ -262,7 +262,7 @@ const App: React.FC = () => {
         }
         activeLanguage = typeof structure.language === 'string' && structure.language.trim()
           ? structure.language.trim().slice(0, 100)
-          : 'English';
+          : 'Bengali';
         setLanguage(activeLanguage);
         activeBook = {
           title: structure.title.trim().slice(0, 500),
@@ -310,7 +310,7 @@ const App: React.FC = () => {
         const { content, summary } = await generateChapterContent(
           activeBook.title,
           chapterTitle,
-          activeLanguage || 'English',
+          activeLanguage || 'Bengali',
           prevSummary,
           activeConfig,
           controller.signal,
