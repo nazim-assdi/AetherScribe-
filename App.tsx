@@ -88,7 +88,7 @@ const loadWorkspace = () => {
     const config = normalizeBookConfig(saved.bookConfig ?? book?.config);
     const language = typeof saved.language === 'string' && saved.language.trim()
       ? saved.language.trim().slice(0, 100)
-      : (book ? 'Bengali' : 'Bengali');
+      : 'Bengali';
     const candidateDraft = saved.partialChapter;
     const partialChapter =
       book &&
