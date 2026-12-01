@@ -6,7 +6,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 - AI-generated book outlines with 3–12 chapters
 - Six editorial tones, audience targeting, and a custom style direction
-- Multi-provider generation: DeepSeek primary, Gemini fallback, OpenAI final fallback
+- Strict Free Mode: Gemini 3.8 Flash only; no paid API fallback
 - High-quality Bengali chapter generation with chapter-to-chapter summaries
 - Streaming chapter drafts with automatic workspace checkpoints
 - Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
@@ -15,7 +15,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 ## AI models
 
-The local Windows and development server use quality-first models in this order: DeepSeek Flash (`deepseek-flash`, DeepSeek's lowest-cost current V4.1 Flash API model with thinking enabled), Gemini 4 Argon (`gemini-4-argon`), then GPT-6.2 Astra (`gpt-6.2-astra`, high reasoning). **DeepSeek Flash API usage is billed by tokens; it is low-cost, not a free/unlimited API tier.** DeepSeek allows up to 384K output tokens, Gemini and OpenAI use their supported output limits, and long chapters continue from saved text where necessary. All provider API keys are verified through their model-catalog endpoints without generating text or consuming model tokens. Quota, rate-limit, network, and temporary server errors trigger the next configured provider. Invalid keys and malformed requests are reported rather than silently sent to a different provider. Chapter streams preserve partial text before provider failover.
+The local Windows and development server run in strict Free Mode with Google Gemini 3.8 Flash (`gemini-3.8-flash`) only. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
 
 ## API key handling
 

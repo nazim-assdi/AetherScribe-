@@ -14,12 +14,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Keep the model selected by the app; an outdated environment variable must not override it.
-const MODEL_NAME = "gemini-4-argon";
+const MODEL_NAME = "gemini-3.8-flash";
 
 type AIProvider = "deepseek" | "gemini" | "openai";
 type AIProviderKeys = Partial<Record<AIProvider, string>>;
 interface ResolvedAISettings { apiKeys: AIProviderKeys; providers: AIProvider[]; }
-const PROVIDER_ORDER: AIProvider[] = ["deepseek", "gemini", "openai"];
+// Strict no-paid-usage mode: the Gemini free-tier model is the only enabled provider.
+const PROVIDER_ORDER: AIProvider[] = ["gemini"];
 const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-flash", gemini: MODEL_NAME, openai: "gpt-6.2-astra" };
 class HttpError extends Error {
   status: number;
@@ -44,7 +45,7 @@ function resolveAISettings(rawAIKeys: unknown, legacyGeminiKey?: unknown): Resol
   }
   if (!apiKeys.gemini && typeof legacyGeminiKey === "string" && legacyGeminiKey.trim()) apiKeys.gemini = legacyGeminiKey.trim();
   const providers = PROVIDER_ORDER.filter((provider) => Boolean(apiKeys[provider]));
-  if (!providers.length) throw new HttpError(400, "Add at least one DeepSeek, Gemini, or OpenAI API key in AetherScribe Settings.");
+  if (!providers.length) throw new HttpError(400, "Free Mode requires a Google Gemini API key. DeepSeek and OpenAI API calls are paid and disabled to prevent charges.");
   return { apiKeys, providers };
 }
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
@@ -318,13 +319,14 @@ app.use("/api/", (req: Request, res: Response, next) => {
 });
 
 app.get("/api/health", (_req: Request, res: Response) => {
-  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, apiKeyMode: "per-user" });
+  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, mode: "free-only", paidFallbacks: false, apiKeyMode: "per-user" });
 });
 
 app.post("/api/ai/test", async (req: Request, res: Response) => {
   try {
     const provider = req.body?.provider;
     if (!isAIProvider(provider)) throw new HttpError(400, "Choose a supported AI provider.");
+    if (provider !== "gemini") throw new HttpError(403, "Free Mode uses Gemini 3.8 Flash only. DeepSeek and OpenAI API access is paid and disabled; no paid provider will be called.");
     const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
     if (key.length < 8 || key.length > 512) throw new HttpError(400, "Enter a valid " + provider + " API key.");
     // Verify the API key without generating content or spending model tokens.
@@ -362,7 +364,7 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
       modelAvailable: hasConfiguredModel,
       message: hasConfiguredModel
         ? provider + " API key verified successfully for " + PROVIDER_MODELS[provider] + "."
-        : provider + " API key verified, but " + PROVIDER_MODELS[provider] + " is not listed as available to this key. Check the provider account/tier or allow fallback to the next model.",
+        : provider + " API key verified, but " + PROVIDER_MODELS[provider] + " is not listed as available to this key. Check the Google AI Studio project and API access.",
     });
   } catch (error) {
     res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
