@@ -14,13 +14,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Keep the model selected by the app; an outdated environment variable must not override it.
-const MODEL_NAME = "gemini-3.8-flash";
+const MODEL_NAME = "gemini-4-argon";
 
 type AIProvider = "deepseek" | "gemini" | "openai";
 type AIProviderKeys = Partial<Record<AIProvider, string>>;
 interface ResolvedAISettings { apiKeys: AIProviderKeys; providers: AIProvider[]; }
 const PROVIDER_ORDER: AIProvider[] = ["deepseek", "gemini", "openai"];
-const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-flash", gemini: MODEL_NAME, openai: "gpt-6.2-sol" };
+const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-v4-pro", gemini: MODEL_NAME, openai: "gpt-6.2-astra" };
 class HttpError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -92,7 +92,11 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
   if (provider === "gemini") {
     const response = await getGeminiClient(apiKey).models.generateContent({
       model: PROVIDER_MODELS.gemini, contents: prompt,
-      config: { responseMimeType: "application/json", ...(responseSchema ? { responseSchema: responseSchema as never } : {}) },
+      config: {
+        responseMimeType: "application/json",
+        maxOutputTokens: 32768,
+        ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
+      },
     });
     return (response.text ?? "").trim();
   }
@@ -102,7 +106,8 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
       headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
-        thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768,
+        thinking: { type: "enabled" }, reasoning_effort: "high",
+        max_tokens: responseSchema ? 8192 : 393216,
         ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
       }),
     });
@@ -117,7 +122,7 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
       model: PROVIDER_MODELS.openai,
       input: prompt,
       reasoning: { effort: "high" },
-      max_output_tokens: 32768,
+      max_output_tokens: responseSchema ? 8192 : 128000,
       ...(responseSchema ? { text: { format: { type: "json_object" } } } : {}),
     }),
   });
@@ -322,50 +327,43 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
     if (!isAIProvider(provider)) throw new HttpError(400, "Choose a supported AI provider.");
     const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
     if (key.length < 8 || key.length > 512) throw new HttpError(400, "Enter a valid " + provider + " API key.");
-    if (provider === "deepseek" || provider === "openai") {
-      // Verify authentication through the provider's model-catalog endpoint.
-      // This does not generate text or consume model tokens/credits.
-      const modelsUrl = provider === "deepseek"
-        ? "https://api.deepseek.com/models"
-        : "https://api.openai.com/v1/models";
-      const validationResponse = await fetch(modelsUrl, {
-        method: "GET",
-        headers: { Authorization: "Bearer " + key, Accept: "application/json" },
-      });
-      const validationData = await readProviderResponse(validationResponse);
-      if (!validationResponse.ok) {
-        throw getProviderError(validationResponse.status, getProviderMessage(validationData));
-      }
-      const modelList = typeof validationData === "object" && validationData !== null
-        ? (validationData as Record<string, unknown>).data
-        : null;
-      if (!Array.isArray(modelList)) {
-        throw new HttpError(502, provider + " accepted the request but returned an unreadable model list.");
-      }
-      const hasConfiguredModel = modelList.some((item) =>
-        typeof item === "object" && item !== null &&
-        (item as Record<string, unknown>).id === PROVIDER_MODELS[provider]
-      );
-      res.json({
-        ok: true,
-        provider,
-        model: PROVIDER_MODELS[provider],
-        modelAvailable: hasConfiguredModel,
-        message: hasConfiguredModel
-          ? provider + " API key verified successfully."
-          : provider + " API key verified. The configured writing model is not listed for this key; generation may use the next fallback provider.",
-      });
-      return;
-    }
+    // Verify the API key without generating content or spending model tokens.
+    const modelsUrl = provider === "deepseek"
+      ? "https://api.deepseek.com/models"
+      : provider === "openai"
+        ? "https://api.openai.com/v1/models"
+        : "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000";
+    const headers: Record<string, string> = provider === "gemini"
+      ? { "x-goog-api-key": key, Accept: "application/json" }
+      : { Authorization: "Bearer " + key, Accept: "application/json" };
+    const validationResponse = await fetch(modelsUrl, { method: "GET", headers });
+    const validationData = await readProviderResponse(validationResponse);
+    if (!validationResponse.ok) throw getProviderError(validationResponse.status, getProviderMessage(validationData));
 
-    // Gemini connection check remains unchanged for compatibility.
-    const settings: ResolvedAISettings = { apiKeys: { [provider]: key }, providers: [provider] };
-    const output = await generateProviderText(settings,
-      'Return this exact JSON object: {"ok": true, "message": "AI connection is ready."}',
-      { type: Type.OBJECT, properties: { ok: { type: Type.BOOLEAN }, message: { type: Type.STRING } }, required: ["ok", "message"] });
-    const result = parseModelJson<{ ok: boolean; message?: string }>(output);
-    if (!result.ok) throw new HttpError(502, "The AI provider responded, but its test response was not valid.");
-    res.json({ ok: true, provider, model: PROVIDER_MODELS[provider], message: result.message || "Connection successful." });
+    const rawModelList = typeof validationData === "object" && validationData !== null
+      ? (validationData as Record<string, unknown>)[provider === "gemini" ? "models" : "data"]
+      : null;
+    if (!Array.isArray(rawModelList)) {
+      throw new HttpError(502, provider + " accepted the request but returned an unreadable model list.");
+    }
+    const hasConfiguredModel = rawModelList.some((item) => {
+      if (typeof item !== "object" || item === null) return false;
+      const model = item as Record<string, unknown>;
+      const id = typeof model.id === "string" ? model.id : typeof model.name === "string" ? model.name.replace(/^models\//, "") : "";
+      const supportsGeneration = provider !== "gemini" ||
+        !Array.isArray(model.supportedGenerationMethods) ||
+        model.supportedGenerationMethods.includes("generateContent");
+      return id === PROVIDER_MODELS[provider] && supportsGeneration;
+    });
+    res.json({
+      ok: true,
+      provider,
+      model: PROVIDER_MODELS[provider],
+      modelAvailable: hasConfiguredModel,
+      message: hasConfiguredModel
+        ? provider + " API key verified successfully for " + PROVIDER_MODELS[provider] + "."
+        : provider + " API key verified, but " + PROVIDER_MODELS[provider] + " is not listed as available to this key. Check the provider account/tier or allow fallback to the next model.",
+    });
   } catch (error) {
     res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
   }
@@ -615,7 +613,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           const prompt = buildChapterPrompt(resumableContent);
           if (provider === "gemini") {
             const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
-              model: PROVIDER_MODELS.gemini, contents: prompt, config: {},
+              model: PROVIDER_MODELS.gemini, contents: prompt,
+              config: { maxOutputTokens: 65536 },
             }), 1);
             for await (const chunk of stream) {
               if (clientDisconnected) break;
@@ -636,10 +635,10 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
             const endpoint = isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/responses";
             const payload = isDeepSeek ? {
               model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
-              thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768, stream: true,
+              thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 393216, stream: true,
             } : {
               model: PROVIDER_MODELS.openai, input: prompt,
-              reasoning: { effort: "high" }, max_output_tokens: 32768, stream: true,
+              reasoning: { effort: "high" }, max_output_tokens: 128000, stream: true,
             };
             const upstream = await fetch(endpoint, {
               method: "POST", headers: { Authorization: "Bearer " + providerKey, "Content-Type": "application/json" },
