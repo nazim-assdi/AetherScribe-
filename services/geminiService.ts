@@ -12,9 +12,13 @@ const apiUrl = (path: string) => API_BASE_URL + path;
 export type AIProvider = "deepseek" | "gemini" | "openai";
 export type AIProviderKeys = Record<AIProvider, string>;
 export const testAIProviderKey = async (provider: AIProvider, apiKey: string): Promise<void> => {
+  if (!isLocalApp && provider !== "gemini") {
+    throw new Error("DeepSeek and OpenAI keys are supported in the Windows desktop app. The browser edition still uses its Gemini connection.");
+  }
+  const payload = isLocalApp ? { provider, apiKey } : { apiKey };
   const response = await fetch(apiUrl("/api/ai/test"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider, apiKey }),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(await parseErrorResponse(response));
 };
@@ -54,7 +58,7 @@ export const generateBookStructure = async (
     body: JSON.stringify({
       topic,
       language: "Bengali",
-      apiKeys,
+      ...(isLocalApp ? { apiKeys } : { apiKey: apiKeys?.gemini }),
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
@@ -96,7 +100,7 @@ export const generateChapterContent = async (
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      apiKeys,
+      ...(isLocalApp ? { apiKeys } : { apiKey: apiKeys?.gemini }),
       partialContent,
       bookTitle,
       chapterTitle,

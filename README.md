@@ -20,7 +20,7 @@ The local Windows and development server support three independently verified pr
 ## API key handling
 
 - **Windows desktop:** each provider key is entered and verified separately, encrypted through Electron's OS secure storage, and kept in the Windows user profile. The app calls its bundled API server on the local loopback address.
-- **Browser edition:** provider keys are kept in the active tab's memory and sent to the hosted API over HTTPS for verification and generation. Reloading the page requires entering the keys again.
+- **Browser edition:** the existing Gemini-only connection is preserved and continues to use the current Render API over HTTPS. This provider change is for the Windows desktop's bundled local backend; Render is not modified.
 - API keys are not written into manuscript checkpoints or Word/PDF exports.
 
 The app does not require a Gemini key to be committed to this repository.

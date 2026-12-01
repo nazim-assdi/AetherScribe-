@@ -11,6 +11,10 @@ const PROVIDERS: { id: AIProvider; name: string; description: string; url: strin
   { id: 'gemini', name: 'Google Gemini', description: 'Automatic fallback provider', url: 'https://aistudio.google.com/app/apikey', placeholder: 'Gemini API key' },
   { id: 'openai', name: 'OpenAI', description: 'Final fallback provider', url: 'https://platform.openai.com/api-keys', placeholder: 'OpenAI API key' },
 ];
+const isLocalDesktop = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+  (window.location.port === '3000' || window.location.port === '4179');
+const VISIBLE_PROVIDERS = isLocalDesktop ? PROVIDERS : PROVIDERS.filter((provider) => provider.id === 'gemini');
+
 const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKeys, onSave, onClose }) => {
   const [drafts, setDrafts] = useState<Record<AIProvider, string>>({ deepseek: '', gemini: '', openai: '' });
   const [editing, setEditing] = useState<Record<AIProvider, boolean>>({ deepseek: false, gemini: false, openai: false });
@@ -55,11 +59,11 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKeys, onSa
     <div className="fixed inset-0 z-[90] flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="h-full w-full max-w-lg overflow-y-auto border-l border-zinc-700 bg-zinc-950 p-6 shadow-2xl">
         <div className="mb-7 flex items-center justify-between gap-4">
-          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">AetherScribe Settings</p><h2 className="mt-2 text-2xl font-black text-white">AI Provider Keys</h2><p className="mt-1 text-xs text-zinc-400">Primary: DeepSeek · Fallback: Gemini → OpenAI</p></div>
+          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">AetherScribe Settings</p><h2 className="mt-2 text-2xl font-black text-white">AI Provider Keys</h2><p className="mt-1 text-xs text-zinc-400">{isLocalDesktop ? 'Primary: DeepSeek · Fallback: Gemini → OpenAI' : 'Browser edition: Gemini API'}</p></div>
           <button type="button" onClick={onClose} aria-label="Close settings" className="rounded-xl border border-zinc-700 px-3 py-2 text-zinc-300 hover:bg-zinc-800">✕</button>
         </div>
         <div className="space-y-4">
-          {PROVIDERS.map((provider) => (
+          {VISIBLE_PROVIDERS.map((provider) => (
             <article key={provider.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div><h3 className="text-base font-bold text-white">{provider.name}</h3><p className="mt-0.5 text-xs text-zinc-400">{provider.description}</p></div>
