@@ -226,7 +226,7 @@ const App: React.FC = () => {
       setErrorMessage('Checking saved API key. Please try again in a moment.');
       return;
     }
-    if (!Object.values(apiKeys).some((key) => key.trim())) {
+    if (![apiKeys.deepseek, apiKeys.gemini, apiKeys.openai].some((key: string) => key.trim())) {
       setIsGeminiKeyOpen(true);
       setErrorMessage('Add at least one DeepSeek, Gemini, or OpenAI API key before generating a book.');
       return;
@@ -358,7 +358,7 @@ const App: React.FC = () => {
     } catch (error) {
       if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
       const rawMessage = error instanceof Error ? error.message : 'Unable to generate book content.';
-      const safeMessage = Object.values(apiKeys).reduce(
+      const safeMessage = [apiKeys.deepseek, apiKeys.gemini, apiKeys.openai].reduce<string>(
         (message, key) => key ? message.split(key).join('[hidden]') : message,
         rawMessage
       ).replace(/AIza[0-9A-Za-z_-]{20,}/g, '[hidden]')

@@ -47,7 +47,8 @@ function resolveAISettings(rawAIKeys: unknown, legacyGeminiKey?: unknown): Resol
   if (!providers.length) throw new HttpError(400, "Add at least one DeepSeek, Gemini, or OpenAI API key in AetherScribe Settings.");
   return { apiKeys, providers };
 }
-async function readProviderResponse(response: Response): Promise<unknown> {
+type FetchResponse = Awaited<ReturnType<typeof fetch>>;
+async function readProviderResponse(response: FetchResponse): Promise<unknown> {
   const raw = await response.text();
   if (!raw) return {};
   try { return JSON.parse(raw) as unknown; } catch { return { error: { message: raw.slice(0, 1000) } }; }
@@ -69,6 +70,24 @@ function extractCompatibleOutput(data: unknown): string {
   const message = (choices[0] as Record<string, unknown> | undefined)?.message as Record<string, unknown> | undefined;
   return typeof message?.content === "string" ? message.content.trim() : "";
 }
+function extractResponsesOutput(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "";
+  const object = data as Record<string, unknown>;
+  if (typeof object.output_text === "string") return object.output_text.trim();
+  const output = Array.isArray(object.output) ? object.output : [];
+  const pieces: string[] = [];
+  for (const item of output) {
+    if (typeof item !== "object" || item === null) continue;
+    const content = (item as Record<string, unknown>).content;
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      if (typeof part !== "object" || part === null) continue;
+      const textPart = part as Record<string, unknown>;
+      if (textPart.type === "output_text" && typeof textPart.text === "string") pieces.push(textPart.text);
+    }
+  }
+  return pieces.join("").trim();
+}
 async function generateWithProvider(provider: AIProvider, apiKey: string, prompt: string, responseSchema?: unknown): Promise<string> {
   if (provider === "gemini") {
     const response = await getGeminiClient(apiKey).models.generateContent({
@@ -77,23 +96,34 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
     });
     return (response.text ?? "").trim();
   }
-  const isDeepSeek = provider === "deepseek";
-  const response = await fetch(isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/chat/completions", {
+  if (provider === "deepseek") {
+    const response = await fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
+        thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768,
+        ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
+      }),
+    });
+    const data = await readProviderResponse(response);
+    if (!response.ok) throw getProviderError(response.status, getProviderMessage(data));
+    return extractCompatibleOutput(data);
+  }
+  const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify(isDeepSeek ? {
-      model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
-      thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768,
-      ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
-    } : {
-      model: PROVIDER_MODELS.openai, messages: [{ role: "user", content: prompt }],
-      reasoning_effort: "high", max_completion_tokens: 32768,
-      ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
+    body: JSON.stringify({
+      model: PROVIDER_MODELS.openai,
+      input: prompt,
+      reasoning: { effort: "high" },
+      max_output_tokens: 32768,
+      ...(responseSchema ? { text: { format: { type: "json_object" } } } : {}),
     }),
   });
   const data = await readProviderResponse(response);
   if (!response.ok) throw getProviderError(response.status, getProviderMessage(data));
-  return extractCompatibleOutput(data);
+  return extractResponsesOutput(data);
 }
 async function generateProviderText(settings: ResolvedAISettings, prompt: string, responseSchema?: unknown): Promise<string> {
   return withProviderFallback(settings, async (provider, apiKey) => {
@@ -198,6 +228,7 @@ function extractErrorStatus(error: unknown): number {
     }
   }
   const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/insufficient_quota|billing_hard_limit|rate_limit_exceeded|quota exceeded/i.test(message)) return 429;
   if (/\b503\b|high demand|temporarily overloaded|\bUNAVAILABLE\b/i.test(message)) return 503;
   if (/\b429\b|RESOURCE_EXHAUSTED/i.test(message)) return 429;
   return 500;
@@ -563,13 +594,13 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
             }
           } else {
             const isDeepSeek = provider === "deepseek";
-            const endpoint = isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/chat/completions";
+            const endpoint = isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/responses";
             const payload = isDeepSeek ? {
               model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
               thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768, stream: true,
             } : {
-              model: PROVIDER_MODELS.openai, messages: [{ role: "user", content: prompt }],
-              reasoning_effort: "high", max_completion_tokens: 32768, stream: true,
+              model: PROVIDER_MODELS.openai, input: prompt,
+              reasoning: { effort: "high" }, max_output_tokens: 32768, stream: true,
             };
             const upstream = await fetch(endpoint, {
               method: "POST", headers: { Authorization: "Bearer " + providerKey, "Content-Type": "application/json" },
@@ -593,12 +624,30 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
               let event: unknown;
               try { event = JSON.parse(data) as unknown; } catch { return; }
               if (typeof event !== "object" || event === null) return;
-              const choices = (event as Record<string, unknown>).choices;
-              if (!Array.isArray(choices) || !choices.length) return;
-              const choice = choices[0] as Record<string, unknown>;
-              if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
-              const delta = choice.delta as Record<string, unknown> | undefined;
-              const chunkText = typeof delta?.content === "string" ? delta.content : "";
+              const eventObject = event as Record<string, unknown>;
+              let chunkText = "";
+              if (provider === "openai") {
+                if (eventObject.type === "response.output_text.delta" && typeof eventObject.delta === "string") {
+                  chunkText = eventObject.delta;
+                } else if (eventObject.type === "response.incomplete") {
+                  const responseObject = eventObject.response as Record<string, unknown> | undefined;
+                  const details = responseObject?.incomplete_details as Record<string, unknown> | undefined;
+                  if (details?.reason === "max_output_tokens") finishReason = "length";
+                } else if (eventObject.type === "response.failed" || eventObject.type === "error") {
+                  const responseObject = eventObject.response as Record<string, unknown> | undefined;
+                  const providerError = (responseObject?.error ?? eventObject.error) as Record<string, unknown> | undefined;
+                  const status = typeof providerError?.status === "number" ? providerError.status : 502;
+                  const message = typeof providerError?.message === "string" ? providerError.message : "OpenAI response stream failed.";
+                  throw getProviderError(status, message);
+                }
+              } else {
+                const choices = eventObject.choices;
+                if (!Array.isArray(choices) || !choices.length) return;
+                const choice = choices[0] as Record<string, unknown>;
+                if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+                const delta = choice.delta as Record<string, unknown> | undefined;
+                chunkText = typeof delta?.content === "string" ? delta.content : "";
+              }
               if (!chunkText) return;
               generatedText += chunkText;
               const marker = generatedText.indexOf(summaryMarker);
