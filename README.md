@@ -11,11 +11,16 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 - Streaming chapter drafts with automatic workspace checkpoints
 - Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
 - Word-compatible DOC export and print-to-PDF
+- Official DeepSeek Chat launcher (free hosted chat; opens in the system browser and requires no API key)
 - Windows x64 Electron installer
 
 ## AI models
 
 The local Windows and development server run in strict Free Mode with Google Gemini 3.8 Flash (`gemini-3.8-flash`) only. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
+
+## DeepSeek Chat app
+
+The **DeepSeek Chat** button in the top bar opens DeepSeek's official hosted chat at https://chat.deepseek.com/ in the system browser (Windows) or a new tab (browser edition). It uses the user's DeepSeek account and the official hosted chat service; it does not require a DeepSeek API key or add API token charges to AetherScribe. This is a separate chat service: conversations in that website are not automatically imported into AetherScribe, and it does not replace the API connection used by the book-generation workflow.
 
 ## API key handling
 

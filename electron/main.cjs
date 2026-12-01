@@ -128,8 +128,14 @@ async function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://aistudio.google.com/') || url.startsWith('https://ai.google.dev/')) {
-      void shell.openExternal(url);
+    try {
+      const target = new URL(url);
+      const isDeepSeekChat = target.protocol === 'https:' && target.hostname === 'chat.deepseek.com';
+      const isGoogleAI = target.protocol === 'https:' &&
+        (target.hostname === 'aistudio.google.com' || target.hostname === 'ai.google.dev');
+      if (isDeepSeekChat || isGoogleAI) void shell.openExternal(target.href);
+    } catch {
+      // Reject malformed or non-HTTPS popup destinations.
     }
     return { action: 'deny' };
   });

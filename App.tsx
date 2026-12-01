@@ -486,6 +486,21 @@ const App: React.FC = () => {
         
         <div className="flex items-center gap-4">
           <button type="button" onClick={() => setIsGeminiKeyOpen(true)} title="Manage AI provider API keys" className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"><span className="h-2 w-2 rounded-full bg-emerald-400"></span>{Object.values(apiKeys).filter(Boolean).length} AI provider{Object.values(apiKeys).filter(Boolean).length === 1 ? '' : 's'} connected</button>
+          <a
+            href="https://chat.deepseek.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open official DeepSeek Chat — free chat service"
+            aria-label="Open official DeepSeek Chat"
+            className="inline-flex items-center gap-2 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition-colors"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 5.5h16v10H9l-5 4v-14Z" />
+              <path d="M8 9h8M8 12h5" />
+            </svg>
+            <span>DeepSeek Chat</span>
+            <span aria-hidden="true" className="text-[10px]">↗</span>
+          </a>
           {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || status === GenerationState.GENERATING_TOC || (status === GenerationState.GENERATING_CONTENT && book) || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT || status === GenerationState.GENERATING_TOC ? (
