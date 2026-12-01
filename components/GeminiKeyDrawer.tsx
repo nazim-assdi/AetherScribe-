@@ -7,7 +7,7 @@ interface GeminiKeyDrawerProps {
   onClose: () => void;
 }
 const PROVIDERS: { id: AIProvider; name: string; description: string; url: string; placeholder: string }[] = [
-  { id: 'gemini', name: 'Google Gemini', description: 'Gemini 3.8 Flash · Free API tier', url: 'https://aistudio.google.com/app/apikey', placeholder: 'Gemini API key' },
+  { id: 'gemini', name: 'Google Gemini', description: 'Gemini 3.5 Flash-Lite · HIGH Thinking · Free Tier', url: 'https://aistudio.google.com/app/apikey', placeholder: 'Gemini API key' },
 ];
 const isLocalDesktop = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
   (window.location.port === '3000' || window.location.port === '4179');
@@ -57,7 +57,7 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKeys, onSa
     <div className="fixed inset-0 z-[90] flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="h-full w-full max-w-lg overflow-y-auto border-l border-zinc-700 bg-zinc-950 p-6 shadow-2xl">
         <div className="mb-7 flex items-center justify-between gap-4">
-          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">AetherScribe Settings</p><h2 className="mt-2 text-2xl font-black text-white">AI Provider Keys</h2><p className="mt-1 text-xs text-zinc-400">{isLocalDesktop ? 'Free Mode: Gemini 3.8 Flash · No paid fallback' : 'Browser edition: Gemini Free Tier'}</p></div>
+          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">AetherScribe Settings</p><h2 className="mt-2 text-2xl font-black text-white">AI Provider Keys</h2><p className="mt-1 text-xs text-zinc-400">{isLocalDesktop ? 'Free Mode: Gemini 3.5 Flash-Lite · HIGH Thinking' : 'Browser edition: Gemini Free Tier'}</p></div>
           <button type="button" onClick={onClose} aria-label="Close settings" className="rounded-xl border border-zinc-700 px-3 py-2 text-zinc-300 hover:bg-zinc-800">✕</button>
         </div>
         <div className="space-y-4">
@@ -88,7 +88,7 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKeys, onSa
             </article>
           ))}
         </div>
-        <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100/80">Free Mode calls only Gemini 3.8 Flash. DeepSeek and OpenAI API are paid services, so they are disabled and will never be used as fallbacks. For a strict $0 bill, create the Gemini API key in a Google AI Studio project with no billing account attached; when its free quota runs out, generation stops instead of switching to a paid service. Google's free-tier API data may be used to improve Google products, so do not submit confidential manuscripts. Windows keys are encrypted with Windows secure storage; browser keys stay in active-tab memory. Keys are never included in manuscript autosaves or exports.</div>
+        <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100/80">Free Mode calls only Gemini 3.5 Flash-Lite with HIGH thinking. DeepSeek and OpenAI API are paid services, so they are disabled and will never be used as fallbacks. For a strict $0 bill, create the Gemini API key in a Google AI Studio project with no billing account attached; when its free quota runs out, generation stops instead of switching to a paid service. Google's free-tier API data may be used to improve Google products, so do not submit confidential manuscripts. Windows keys are encrypted with Windows secure storage; browser keys stay in active-tab memory. Keys are never included in manuscript autosaves or exports.</div>
         <button type="button" onClick={onClose} className="mt-5 w-full rounded-xl border border-zinc-700 px-4 py-3 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Close Settings</button>
       </section>
     </div>

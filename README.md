@@ -6,7 +6,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 - AI-generated book outlines with 3–12 chapters
 - Six editorial tones, audience targeting, and a custom style direction
-- Strict Free Mode: Gemini 3.8 Flash only; no paid API fallback
+- Strict Free Mode: Gemini 3.5 Flash-Lite only; no paid API fallback
 - High-quality Bengali chapter generation with chapter-to-chapter summaries
 - Streaming chapter drafts with automatic workspace checkpoints
 - Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
@@ -16,7 +16,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 ## AI models
 
-The local Windows and development server run in strict Free Mode with Google Gemini 3.8 Flash (`gemini-3.8-flash`) only. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
+The local Windows and development server run in strict Free Mode with Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) only. `HIGH` thinking is enabled for both book-outline and chapter generation. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
 
 ## DeepSeek Chat app
 

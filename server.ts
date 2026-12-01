@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Keep the model selected by the app; an outdated environment variable must not override it.
-const MODEL_NAME = "gemini-3.8-flash";
+const MODEL_NAME = "gemini-3.5-flash-lite";
 
 type AIProvider = "deepseek" | "gemini" | "openai";
 type AIProviderKeys = Partial<Record<AIProvider, string>>;
@@ -95,7 +95,8 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
       model: PROVIDER_MODELS.gemini, contents: prompt,
       config: {
         responseMimeType: "application/json",
-        maxOutputTokens: 32768,
+        maxOutputTokens: responseSchema ? 8192 : 65536,
+        thinkingConfig: { thinkingLevel: "HIGH" },
         ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
       },
     });
@@ -324,47 +325,46 @@ app.get("/api/health", (_req: Request, res: Response) => {
 
 app.post("/api/ai/test", async (req: Request, res: Response) => {
   try {
-    const provider = req.body?.provider;
-    if (!isAIProvider(provider)) throw new HttpError(400, "Choose a supported AI provider.");
-    if (provider !== "gemini") throw new HttpError(403, "Free Mode uses Gemini 3.8 Flash only. DeepSeek and OpenAI API access is paid and disabled; no paid provider will be called.");
+    if (req.body?.provider !== "gemini") {
+      throw new HttpError(403, "Free Mode uses Gemini 3.5 Flash-Lite only. Paid DeepSeek and OpenAI API calls are disabled.");
+    }
     const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
-    if (key.length < 8 || key.length > 512) throw new HttpError(400, "Enter a valid " + provider + " API key.");
-    // Verify the API key without generating content or spending model tokens.
-    const modelsUrl = provider === "deepseek"
-      ? "https://api.deepseek.com/models"
-      : provider === "openai"
-        ? "https://api.openai.com/v1/models"
-        : "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000";
-    const headers: Record<string, string> = provider === "gemini"
-      ? { "x-goog-api-key": key, Accept: "application/json" }
-      : { Authorization: "Bearer " + key, Accept: "application/json" };
-    const validationResponse = await fetch(modelsUrl, { method: "GET", headers });
+    if (key.length < 8 || key.length > 512) throw new HttpError(400, "Enter a valid Gemini API key.");
+
+    // Verify access through Google's model catalog without generating content or spending tokens.
+    const validationResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
+      method: "GET",
+      headers: { "x-goog-api-key": key, Accept: "application/json" },
+    });
     const validationData = await readProviderResponse(validationResponse);
     if (!validationResponse.ok) throw getProviderError(validationResponse.status, getProviderMessage(validationData));
 
-    const rawModelList = typeof validationData === "object" && validationData !== null
-      ? (validationData as Record<string, unknown>)[provider === "gemini" ? "models" : "data"]
+    const modelList = typeof validationData === "object" && validationData !== null
+      ? (validationData as Record<string, unknown>).models
       : null;
-    if (!Array.isArray(rawModelList)) {
-      throw new HttpError(502, provider + " accepted the request but returned an unreadable model list.");
+    if (!Array.isArray(modelList)) {
+      throw new HttpError(502, "Gemini accepted the request but returned an unreadable model list.");
     }
-    const hasConfiguredModel = rawModelList.some((item) => {
+    const modelAvailable = modelList.some((item) => {
       if (typeof item !== "object" || item === null) return false;
       const model = item as Record<string, unknown>;
-      const id = typeof model.id === "string" ? model.id : typeof model.name === "string" ? model.name.replace(/^models\//, "") : "";
-      const supportsGeneration = provider !== "gemini" ||
-        !Array.isArray(model.supportedGenerationMethods) ||
+      const modelId = typeof model.name === "string"
+        ? model.name.replace(/^models\\//, "")
+        : typeof model.id === "string" ? model.id : "";
+      return modelId === MODEL_NAME &&
+        Array.isArray(model.supportedGenerationMethods) &&
         model.supportedGenerationMethods.includes("generateContent");
-      return id === PROVIDER_MODELS[provider] && supportsGeneration;
     });
+    if (!modelAvailable) {
+      throw new HttpError(403, "This Gemini API key does not list gemini-3.5-flash-lite as an available generateContent model.");
+    }
     res.json({
       ok: true,
-      provider,
-      model: PROVIDER_MODELS[provider],
-      modelAvailable: hasConfiguredModel,
-      message: hasConfiguredModel
-        ? provider + " API key verified successfully for " + PROVIDER_MODELS[provider] + "."
-        : provider + " API key verified, but " + PROVIDER_MODELS[provider] + " is not listed as available to this key. Check the Google AI Studio project and API access.",
+      provider: "gemini",
+      model: MODEL_NAME,
+      modelAvailable: true,
+      thinkingLevel: "HIGH",
+      message: "Gemini 3.5 Flash-Lite API key verified. HIGH thinking is enabled.",
     });
   } catch (error) {
     res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
@@ -616,7 +616,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           if (provider === "gemini") {
             const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
               model: PROVIDER_MODELS.gemini, contents: prompt,
-              config: { maxOutputTokens: 65536 },
+              config: { maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: "HIGH" } },
             }), 1);
             for await (const chunk of stream) {
               if (clientDisconnected) break;
