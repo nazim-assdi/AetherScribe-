@@ -96,7 +96,6 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
       config: {
         responseMimeType: "application/json",
         maxOutputTokens: responseSchema ? 8192 : 65536,
-        thinkingConfig: { thinkingLevel: "HIGH" },
         ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
       },
     });
@@ -361,8 +360,9 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
       provider: "gemini",
       model: MODEL_NAME,
       modelAvailable: true,
-      thinkingLevel: "HIGH",
-      message: "Gemini 3.5 Flash-Lite API key verified. HIGH thinking is enabled.",
+      thinkingEnabled: true,
+      thinkingMode: "MODEL_DEFAULT",
+      message: "Gemini 3.5 Flash-Lite API key verified. Default thinking mode is enabled.",
     });
   } catch (error) {
     res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
@@ -614,7 +614,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           if (provider === "gemini") {
             const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
               model: PROVIDER_MODELS.gemini, contents: prompt,
-              config: { maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: "HIGH" } },
+              config: { maxOutputTokens: 65536 },
             }), 1);
             for await (const chunk of stream) {
               if (clientDisconnected) break;
