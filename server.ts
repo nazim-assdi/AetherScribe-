@@ -348,9 +348,7 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
     const modelAvailable = modelList.some((item) => {
       if (typeof item !== "object" || item === null) return false;
       const model = item as Record<string, unknown>;
-      const modelId = typeof model.name === "string"
-        ? (model.name.startsWith("models/") ? model.name.slice("models/".length) : model.name)
-        : typeof model.id === "string" ? model.id : "";
+      const modelId = String(model.name ?? model.id ?? "").split("/").pop() || "";
       return modelId === MODEL_NAME &&
         Array.isArray(model.supportedGenerationMethods) &&
         model.supportedGenerationMethods.includes("generateContent");
