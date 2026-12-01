@@ -6,7 +6,8 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 - AI-generated book outlines with 3–12 chapters
 - Six editorial tones, audience targeting, and a custom style direction
-- High-thinking chapter generation with chapter-to-chapter summaries
+- Multi-provider generation: DeepSeek primary, Gemini fallback, OpenAI final fallback
+- High-quality Bengali chapter generation with chapter-to-chapter summaries
 - Streaming chapter drafts with automatic workspace checkpoints
 - Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
 - Word-compatible DOC export and print-to-PDF
@@ -14,12 +15,12 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 ## AI models
 
-The local Windows and development server use gemini-3.8-flash as the primary model and gemini-3.6-flash as a capacity fallback. Both use HIGH thinking. Temporary model-capacity errors receive exponential-backoff retries. Daily quota exhaustion is reported separately and is not retried indefinitely.
+The local Windows and development server support three independently verified provider keys in this order: DeepSeek (deepseek-flash, thinking enabled), Google Gemini (gemini-3.8-flash), then OpenAI (gpt-6.2-sol, high reasoning effort). Quota, rate-limit, network, and temporary server errors trigger the next configured provider. Invalid keys and malformed requests are reported instead of silently sent to a different provider. Chapter streams preserve partial text before provider failover.
 
 ## API key handling
 
-- **Windows desktop:** the key is entered by the user, verified, encrypted through Electron's OS secure storage, and kept in the Windows user profile. The app calls its bundled API server on the local loopback address.
-- **Browser edition:** the key is kept in the active tab's memory and sent to the hosted API over HTTPS for verification and generation. Reloading the page requires entering the key again.
+- **Windows desktop:** each provider key is entered and verified separately, encrypted through Electron's OS secure storage, and kept in the Windows user profile. The app calls its bundled API server on the local loopback address.
+- **Browser edition:** provider keys are kept in the active tab's memory and sent to the hosted API over HTTPS for verification and generation. Reloading the page requires entering the keys again.
 - API keys are not written into manuscript checkpoints or Word/PDF exports.
 
 The app does not require a Gemini key to be committed to this repository.
@@ -47,7 +48,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Enter your Gemini API key in Settings.
+Open http://localhost:3000. Add one or more provider API keys in Settings.
 
 ## Build Windows x64 installer
 

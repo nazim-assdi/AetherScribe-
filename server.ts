@@ -16,63 +16,133 @@ const __dirname = path.dirname(__filename);
 // Keep the model selected by the app; an outdated environment variable must not override it.
 const MODEL_NAME = "gemini-3.8-flash";
 
-interface ResolvedAISettings { model: string; apiKey: string; }
+type AIProvider = "deepseek" | "gemini" | "openai";
+type AIProviderKeys = Partial<Record<AIProvider, string>>;
+interface ResolvedAISettings { apiKeys: AIProviderKeys; providers: AIProvider[]; }
+const PROVIDER_ORDER: AIProvider[] = ["deepseek", "gemini", "openai"];
+const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-flash", gemini: MODEL_NAME, openai: "gpt-6.2-sol" };
 class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
+  constructor(status: number, message: string) { super(message); this.status = status; }
 }
-
 function getGeminiClient(apiKey: string): GoogleGenAI {
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { "User-Agent": "aetherscribe-build" } },
-  });
+  return new GoogleGenAI({ apiKey, httpOptions: { headers: { "User-Agent": "aetherscribe-build" } } });
 }
-
-function resolveAISettings(rawApiKey: unknown): ResolvedAISettings {
-  const apiKey = typeof rawApiKey === "string" ? rawApiKey.trim() : "";
-  if (!apiKey || apiKey.length < 20 || apiKey.length > 256) {
-    throw new HttpError(400, "Add a valid Gemini API key in AetherScribe Settings.");
+function isAIProvider(value: unknown): value is AIProvider {
+  return value === "deepseek" || value === "gemini" || value === "openai";
+}
+function resolveAISettings(rawAIKeys: unknown, legacyGeminiKey?: unknown): ResolvedAISettings {
+  const raw = typeof rawAIKeys === "object" && rawAIKeys !== null ? rawAIKeys as Record<string, unknown> : {};
+  const apiKeys: AIProviderKeys = {};
+  for (const provider of PROVIDER_ORDER) {
+    const candidate = raw[provider];
+    const value = typeof candidate === "string" ? candidate.trim() : "";
+    if (value) {
+      if (value.length < 20 || value.length > 512) throw new HttpError(400, "The " + provider + " API key format is not valid.");
+      apiKeys[provider] = value;
+    }
   }
-  return { model: MODEL_NAME, apiKey };
+  if (!apiKeys.gemini && typeof legacyGeminiKey === "string" && legacyGeminiKey.trim()) apiKeys.gemini = legacyGeminiKey.trim();
+  const providers = PROVIDER_ORDER.filter((provider) => Boolean(apiKeys[provider]));
+  if (!providers.length) throw new HttpError(400, "Add at least one DeepSeek, Gemini, or OpenAI API key in AetherScribe Settings.");
+  return { apiKeys, providers };
 }
-
-async function generateProviderText(
-  settings: ResolvedAISettings,
-  prompt: string,
-  responseSchema?: unknown
-): Promise<string> {
-  const ai = getGeminiClient(settings.apiKey);
-  const response = await withModelFallback(settings, (model) => ai.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
-    },
-  }));
-  return (response.text ?? "").trim();
+async function readProviderResponse(response: Response): Promise<unknown> {
+  const raw = await response.text();
+  if (!raw) return {};
+  try { return JSON.parse(raw) as unknown; } catch { return { error: { message: raw.slice(0, 1000) } }; }
+}
+function getProviderMessage(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "The provider returned an unreadable response.";
+  const error = (data as Record<string, unknown>).error;
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && error !== null && typeof (error as Record<string, unknown>).message === "string") return (error as Record<string, string>).message;
+  return "The provider returned an error response.";
+}
+function getProviderError(status: number, message: string): HttpError {
+  return new HttpError(status, redactSecrets(message).slice(0, 1200) || "The AI provider request failed (" + status + ").");
+}
+function extractCompatibleOutput(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "";
+  const choices = (data as Record<string, unknown>).choices;
+  if (!Array.isArray(choices)) return "";
+  const message = (choices[0] as Record<string, unknown> | undefined)?.message as Record<string, unknown> | undefined;
+  return typeof message?.content === "string" ? message.content.trim() : "";
+}
+async function generateWithProvider(provider: AIProvider, apiKey: string, prompt: string, responseSchema?: unknown): Promise<string> {
+  if (provider === "gemini") {
+    const response = await getGeminiClient(apiKey).models.generateContent({
+      model: PROVIDER_MODELS.gemini, contents: prompt,
+      config: { responseMimeType: "application/json", ...(responseSchema ? { responseSchema: responseSchema as never } : {}) },
+    });
+    return (response.text ?? "").trim();
+  }
+  const isDeepSeek = provider === "deepseek";
+  const response = await fetch(isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify(isDeepSeek ? {
+      model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
+      thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768,
+      ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
+    } : {
+      model: PROVIDER_MODELS.openai, messages: [{ role: "user", content: prompt }],
+      reasoning_effort: "high", max_completion_tokens: 32768,
+      ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
+    }),
+  });
+  const data = await readProviderResponse(response);
+  if (!response.ok) throw getProviderError(response.status, getProviderMessage(data));
+  return extractCompatibleOutput(data);
+}
+async function generateProviderText(settings: ResolvedAISettings, prompt: string, responseSchema?: unknown): Promise<string> {
+  return withProviderFallback(settings, async (provider, apiKey) => {
+    const result = await withRetry(() => generateWithProvider(provider, apiKey, prompt, responseSchema), 1);
+    if (!result.trim()) throw new HttpError(502, provider + " returned an empty response.");
+    return result;
+  });
 }
 
 function isDailyQuotaError(error: unknown): boolean {
   const message = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase();
-  return (
-    message.includes("generaterequestsperday") ||
-    message.includes("perday") ||
-    message.includes("limit exceeded on free tier") ||
-    message.includes("daily request quota")
-  );
+  return /quota|resource_exhausted|insufficient_quota|rate_limit_exceeded|requests per day|perday|billing_hard_limit/i.test(message);
 }
-
 function isModelOverloaded(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
   const status = extractErrorStatus(error);
-  return status === 503 ||
-    (status === 429 && !isDailyQuotaError(error)) ||
-    /high demand|temporarily overloaded|service unavailable|\bUNAVAILABLE\b/i.test(message);
+  return status === 503 || status === 502 || status === 504 || (status === 429 && !isDailyQuotaError(error)) ||
+    /high demand|temporarily overloaded|service unavailable|\bUNAVAILABLE\b|overloaded/i.test(message);
+}
+function isProviderFallbackError(error: unknown): boolean {
+  const status = extractErrorStatus(error);
+  if ([408, 429, 500, 502, 503, 504].includes(status)) return true;
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /fetch failed|network error|econnreset|econnrefused|etimedout|socket hang up|temporary failure/i.test(message);
+}
+async function withProviderFallback<T>(settings: ResolvedAISettings, operation: (provider: AIProvider, apiKey: string) => Promise<T>): Promise<T> {
+  let lastError: unknown = null;
+  for (let index = 0; index < settings.providers.length; index++) {
+    const provider = settings.providers[index];
+    const apiKey = settings.apiKeys[provider];
+    if (!apiKey) continue;
+    try {
+      const value = await operation(provider, apiKey);
+      if (index > 0) console.warn("AetherScribe completed generation using fallback provider: " + provider);
+      return value;
+    } catch (error) {
+      lastError = error;
+      if (!isProviderFallbackError(error)) throw error;
+      const next = settings.providers[index + 1];
+      if (next) console.warn(provider + " is unavailable or rate-limited; trying configured fallback provider: " + next);
+      else break;
+    }
+  }
+  if (lastError) {
+    const status = extractErrorStatus(lastError);
+    throw new HttpError(status >= 400 && status <= 599 ? status : 503,
+      "All configured AI providers were unavailable or rate-limited. Your manuscript progress is safe; use Continue Writing to retry. Last provider error: " + extractErrorMessage(lastError));
+  }
+  throw new HttpError(503, "No configured AI provider is available. Add an API key in Settings.");
 }
 
 function getRetryAfterMs(error: unknown): number | null {
@@ -133,32 +203,6 @@ function extractErrorStatus(error: unknown): number {
   return 500;
 }
 
-async function withModelFallback<T>(
-  settings: ResolvedAISettings,
-  operation: (model: string) => Promise<T>
-): Promise<T> {
-  try {
-    return await withRetry(() => operation(settings.model));
-  } catch (primaryError) {
-    if (!isModelOverloaded(primaryError)) throw primaryError;
-    const fallbackModels = ["gemini-3.6-flash"];
-    let lastError: unknown = primaryError;
-    for (const fallbackModel of fallbackModels) {
-      try {
-        console.warn("Primary Gemini model is at capacity; trying fallback model:", fallbackModel);
-        return await withRetry(() => operation(fallbackModel), 2);
-      } catch (fallbackError) {
-        lastError = fallbackError;
-        if (!isModelOverloaded(fallbackError)) throw fallbackError;
-      }
-    }
-    throw new HttpError(
-      503,
-      "Gemini is temporarily at capacity on the primary and fallback models. Your manuscript progress is saved; please use Continue Writing to retry shortly."
-    );
-  }
-}
-
 function redactSecrets(value: string): string {
   return value
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
@@ -168,36 +212,10 @@ function redactSecrets(value: string): string {
 function extractErrorMessage(error: unknown): string {
   const raw = redactSecrets(error instanceof Error ? error.message : String(error ?? ""));
   const status = extractErrorStatus(error);
-
-  if (status === 503 || isModelOverloaded(error)) {
-    return "Gemini is temporarily experiencing high demand. AetherScribe retried the primary model and its fallback, but both are currently busy. Your saved writing progress is safe; choose Continue Writing to retry.";
-  }
-  if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
-    if (isDailyQuotaError(error)) {
-      return "The Gemini daily request quota has been reached for this API key. Your saved writing progress is safe; check your Google AI Studio quota or billing settings before continuing.";
-    }
-    return "Gemini is temporarily rate-limiting this API key. AetherScribe retried and checked the fallback model; please try again shortly.";
-  }
-  if (status === 401 || status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
-    return "Gemini rejected this API key. Check that it was created in Google AI Studio and that the Gemini API is enabled for its Google Cloud project.";
-  }
-
-  try {
-    const outer = JSON.parse(raw) as { error?: { message?: string } };
-    const innerRaw = outer?.error?.message;
-    if (typeof innerRaw === "string") {
-      try {
-        const inner = JSON.parse(innerRaw) as { error?: { message?: string } };
-        if (inner?.error?.message) return redactSecrets(inner.error.message);
-      } catch {
-        return redactSecrets(innerRaw);
-      }
-    }
-  } catch {
-    // Not a JSON-wrapped error string.
-  }
-
-  return raw || "An unexpected error occurred while communicating with Gemini.";
+  if (status === 429 || isDailyQuotaError(error)) return "An AI provider reached its usage quota or rate limit. AetherScribe tried the configured fallback providers where possible. " + raw;
+  if (status === 503 || status === 502 || status === 504 || isModelOverloaded(error)) return "The configured AI provider service is temporarily unavailable. AetherScribe tried the next configured provider where possible. Your saved writing progress is safe; choose Continue Writing to retry. " + raw;
+  if (status === 401 || status === 403 || /invalid api key|incorrect api key|authentication_error|unauthorized/i.test(raw)) return "An AI provider rejected its API key. Check that provider's key in AetherScribe Settings. " + raw;
+  return raw || "An unexpected error occurred while communicating with the AI provider.";
 }
 
 function parseModelJson<T>(raw: string): T {
@@ -267,22 +285,19 @@ app.get("/api/health", (_req: Request, res: Response) => {
 
 app.post("/api/ai/test", async (req: Request, res: Response) => {
   try {
-    const settings = resolveAISettings(req.body?.apiKey);
-    const text = await generateProviderText(
-      settings,
+    const provider = req.body?.provider;
+    if (!isAIProvider(provider)) throw new HttpError(400, "Choose a supported AI provider.");
+    const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+    if (key.length < 20 || key.length > 512) throw new HttpError(400, "Enter a valid " + provider + " API key.");
+    const settings: ResolvedAISettings = { apiKeys: { [provider]: key }, providers: [provider] };
+    const output = await generateProviderText(settings,
       'Return this exact JSON object: {"ok": true, "message": "AI connection is ready."}',
-      {
-        type: Type.OBJECT,
-        properties: { ok: { type: Type.BOOLEAN }, message: { type: Type.STRING } },
-        required: ["ok", "message"],
-      }
-    );
-    const result = parseModelJson<{ ok: boolean; message?: string }>(text);
+      { type: Type.OBJECT, properties: { ok: { type: Type.BOOLEAN }, message: { type: Type.STRING } }, required: ["ok", "message"] });
+    const result = parseModelJson<{ ok: boolean; message?: string }>(output);
     if (!result.ok) throw new HttpError(502, "The AI provider responded, but its test response was not valid.");
-    res.json({ ok: true, model: settings.model, message: result.message || "Connection successful." });
+    res.json({ ok: true, provider, model: PROVIDER_MODELS[provider], message: result.message || "Connection successful." });
   } catch (error) {
-    const status = extractErrorStatus(error);
-    res.status(status).json({ error: extractErrorMessage(error) });
+    res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
   }
 });
 
@@ -350,7 +365,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
-    const aiSettings = resolveAISettings(req.body?.apiKey);
+    const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
     const prompt = `Act as a world-class Bengali-language book editor at a major publishing house. Create a professional book about: "${topic}".
 
 MANDATORY LANGUAGE REQUIREMENT:
@@ -488,8 +503,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "After the complete Bengali chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) written in Bengali for the next chapter. The marker and summary must not appear in the chapter prose."
     ].filter(Boolean).join("\n");
 
-    const aiSettings = resolveAISettings(req.body?.apiKey);
-    const ai = getGeminiClient(aiSettings.apiKey);
+    const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -508,115 +522,138 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\n\n");
     }, 5000);
 
-    const modelSequence = [aiSettings.model, "gemini-3.6-flash"];
     let resumableContent = partialContent;
     let generatedText = "";
     let lastProgressAt = 0;
     let completed = false;
     let lastModelError: unknown = null;
-    const maxTokenContinuationsPerModel = 2;
-
-    const emitProgress = (content: string, model: string, fallback = false) => {
+    const maxTokenContinuationsPerProvider = 2;
+    const emitProgress = (content: string, provider: AIProvider, fallback = false) => {
       if (clientDisconnected || res.writableEnded) return;
-      res.write("data: " + JSON.stringify({
-        type: "progress",
-        content,
-        length: content.length,
-        model,
-        ...(fallback ? { fallback: true } : {}),
-      }) + "\n\n");
+      res.write("data: " + JSON.stringify({ type: "progress", content, length: content.length, provider, ...(fallback ? { fallback: true } : {}) }) + "\n\n");
     };
-
-    for (let modelIndex = 0; modelIndex < modelSequence.length; modelIndex++) {
-      const model = modelSequence[modelIndex];
+    for (let providerIndex = 0; providerIndex < aiSettings.providers.length; providerIndex++) {
+      const provider = aiSettings.providers[providerIndex];
+      const providerKey = aiSettings.apiKeys[provider];
+      if (!providerKey) continue;
       let tokenContinuationCount = 0;
       let advanceToFallback = false;
-
       while (!completed && !clientDisconnected && !advanceToFallback) {
         generatedText = "";
         let finishReason = "";
-
         try {
-          const stream = await withRetry(() =>
-            ai.models.generateContentStream({
-              model,
-              contents: buildChapterPrompt(resumableContent),
-              config: {},
-            })
-          );
-
-          for await (const chunk of stream) {
-            if (clientDisconnected) break;
-            const candidateReason = chunk.candidates?.[0]?.finishReason;
-            if (candidateReason) finishReason = String(candidateReason);
-
-            const chunkText = chunk.text ?? "";
-            if (!chunkText) continue;
-
-            generatedText += chunkText;
-            const markerIndex = generatedText.indexOf(summaryMarker);
-            const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
-            const now = Date.now();
-
-            if (now - lastProgressAt >= 350) {
-              emitProgress(joinChapterContinuation(resumableContent, generatedChapterText), model);
-              lastProgressAt = now;
+          const prompt = buildChapterPrompt(resumableContent);
+          if (provider === "gemini") {
+            const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
+              model: PROVIDER_MODELS.gemini, contents: prompt, config: {},
+            }), 1);
+            for await (const chunk of stream) {
+              if (clientDisconnected) break;
+              const reason = chunk.candidates?.[0]?.finishReason;
+              if (reason) finishReason = String(reason);
+              const chunkText = chunk.text ?? "";
+              if (!chunkText) continue;
+              generatedText += chunkText;
+              const marker = generatedText.indexOf(summaryMarker);
+              const prose = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+              if (Date.now() - lastProgressAt >= 350) {
+                emitProgress(joinChapterContinuation(resumableContent, prose), provider);
+                lastProgressAt = Date.now();
+              }
             }
+          } else {
+            const isDeepSeek = provider === "deepseek";
+            const endpoint = isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/chat/completions";
+            const payload = isDeepSeek ? {
+              model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
+              thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 32768, stream: true,
+            } : {
+              model: PROVIDER_MODELS.openai, messages: [{ role: "user", content: prompt }],
+              reasoning_effort: "high", max_completion_tokens: 32768, stream: true,
+            };
+            const upstream = await fetch(endpoint, {
+              method: "POST", headers: { Authorization: "Bearer " + providerKey, "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            if (!upstream.ok) {
+              const errorData = await readProviderResponse(upstream);
+              throw getProviderError(upstream.status, getProviderMessage(errorData));
+            }
+            if (!upstream.body) throw new HttpError(502, provider + " did not return a stream.");
+            const reader = upstream.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let doneSignal = false;
+            const consumeLine = (line: string) => {
+              const current = line.trim();
+              if (!current.startsWith("data:")) return;
+              const data = current.slice(5).trim();
+              if (data === "[DONE]") { doneSignal = true; return; }
+              if (!data) return;
+              let event: unknown;
+              try { event = JSON.parse(data) as unknown; } catch { return; }
+              if (typeof event !== "object" || event === null) return;
+              const choices = (event as Record<string, unknown>).choices;
+              if (!Array.isArray(choices) || !choices.length) return;
+              const choice = choices[0] as Record<string, unknown>;
+              if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+              const delta = choice.delta as Record<string, unknown> | undefined;
+              const chunkText = typeof delta?.content === "string" ? delta.content : "";
+              if (!chunkText) return;
+              generatedText += chunkText;
+              const marker = generatedText.indexOf(summaryMarker);
+              const prose = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+              if (Date.now() - lastProgressAt >= 350) {
+                emitProgress(joinChapterContinuation(resumableContent, prose), provider);
+                lastProgressAt = Date.now();
+              }
+            };
+            try {
+              while (!doneSignal && !clientDisconnected) {
+                const item = await reader.read();
+                if (item.done) break;
+                buffer += decoder.decode(item.value, { stream: true });
+                const lines = buffer.split(/\r?\n/);
+                buffer = lines.pop() ?? "";
+                for (const line of lines) consumeLine(line);
+              }
+              if (buffer.trim()) consumeLine(buffer);
+            } finally { reader.releaseLock(); }
           }
-
           if (clientDisconnected) break;
-
           const markerIndex = generatedText.indexOf(summaryMarker);
-          if (finishReason.toUpperCase() === "MAX_TOKENS" && markerIndex < 0) {
+          if (["MAX_TOKENS", "length"].includes(finishReason) && markerIndex < 0) {
             const partialOutput = generatedText.trim();
-            if (!partialOutput) {
-              throw new HttpError(502, "Gemini stopped at its output limit without returning chapter text.");
-            }
-
+            if (!partialOutput) throw new HttpError(502, provider + " stopped at its output limit without chapter text.");
             resumableContent = joinChapterContinuation(resumableContent, partialOutput);
-            if (resumableContent.length > 150000) {
-              throw new HttpError(502, "This chapter has reached the safe resume size limit. Its saved text is preserved; continue in a new chapter or shorten the chapter brief.");
-            }
-
-            emitProgress(resumableContent, model);
+            if (resumableContent.length > 150000) throw new HttpError(502, "This chapter reached the safe resume size limit. Its saved text is preserved.");
+            emitProgress(resumableContent, provider);
             lastProgressAt = Date.now();
-
-            if (tokenContinuationCount < maxTokenContinuationsPerModel) {
-              tokenContinuationCount += 1;
-              continue;
-            }
-
-            if (modelIndex < modelSequence.length - 1) {
-              console.warn("Chapter reached the model output limit repeatedly; continuing with fallback:", modelSequence[modelIndex + 1]);
+            if (tokenContinuationCount < maxTokenContinuationsPerProvider) { tokenContinuationCount += 1; continue; }
+            if (providerIndex < aiSettings.providers.length - 1) {
+              console.warn(provider + " reached its output limit repeatedly; switching to " + aiSettings.providers[providerIndex + 1] + ".");
               advanceToFallback = true;
               break;
             }
-
-            throw new HttpError(
-              502,
-              "The chapter reached the model output limit repeatedly. Its latest text is saved; choose Continue Writing to resume safely."
-            );
+            throw new HttpError(502, "The chapter reached the model output limit repeatedly. Its latest text is saved; choose Continue Writing to resume safely.");
           }
-
           completed = true;
           break;
-        } catch (modelError) {
-          lastModelError = modelError;
-          if (!isModelOverloaded(modelError) || modelIndex === modelSequence.length - 1) throw modelError;
-
-          const markerIndex = generatedText.indexOf(summaryMarker);
-          const partialOutput = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+        } catch (providerError) {
+          lastModelError = providerError;
+          if (!isProviderFallbackError(providerError) || providerIndex === aiSettings.providers.length - 1) throw providerError;
+          const marker = generatedText.indexOf(summaryMarker);
+          const partialOutput = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
           resumableContent = joinChapterContinuation(resumableContent, partialOutput);
-          console.warn("Gemini model overloaded; continuing saved chapter with fallback:", modelSequence[modelIndex + 1]);
-          emitProgress(resumableContent, modelSequence[modelIndex + 1], true);
+          const nextProvider = aiSettings.providers[providerIndex + 1];
+          console.warn(provider + " failed while streaming; continuing saved text with " + nextProvider + ".");
+          emitProgress(resumableContent, nextProvider, true);
           advanceToFallback = true;
         }
       }
-
       if (completed || clientDisconnected) break;
       if (!advanceToFallback) break;
     }
-
     if (heartbeat) {
       clearInterval(heartbeat);
       heartbeat = null;
@@ -628,7 +665,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     }
 
     if (!completed) {
-      throw lastModelError ?? new HttpError(503, "Gemini is temporarily unavailable. Your chapter progress is saved.");
+      throw lastModelError ?? new HttpError(503, "All configured AI providers are temporarily unavailable. Your chapter progress is saved.");
     }
 
     const markerIndex = generatedText.indexOf(summaryMarker);

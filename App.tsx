@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
-import { generateBookStructure, generateChapterContent, testGeminiApiKey } from './services/geminiService';
+import { AIProvider, AIProviderKeys, generateBookStructure, generateChapterContent, testAIProviderKey } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 import GeminiKeyDrawer from './components/GeminiKeyDrawer';
@@ -10,7 +10,11 @@ const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
 const LEGACY_GEMINI_KEY_STORAGE = 'aetherscribe.gemini.key.v1';
 
 interface PartialChapterDraft { index: number; title: string; content: string; }
-interface SecureKeyStoreBridge { getApiKey: () => Promise<string | null>; setApiKey: (key: string) => Promise<void>; removeApiKey: () => Promise<void>; }
+interface SecureKeyStoreBridge {
+  getApiKeys: () => Promise<Partial<AIProviderKeys>>;
+  setApiKey: (provider: AIProvider, key: string) => Promise<void>;
+  removeApiKey: (provider: AIProvider) => Promise<void>;
+}
 const getSecureKeyStore = () => (window as Window & { aetherSecureStore?: SecureKeyStoreBridge }).aetherSecureStore;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -134,7 +138,7 @@ const App: React.FC = () => {
   const [isGeminiKeyOpen, setIsGeminiKeyOpen] = useState(false);
   const closeConfigDrawer = useCallback(() => setIsConfigOpen(false), []);
   const closeGeminiKeyDrawer = useCallback(() => setIsGeminiKeyOpen(false), []);
-  const [apiKey, setApiKey] = useState('');
+  const [apiKeys, setApiKeys] = useState<AIProviderKeys>({ deepseek: '', gemini: '', openai: '' });
   const [apiKeyReady, setApiKeyReady] = useState(false);
   const [partialChapter, setPartialChapter] = useState<PartialChapterDraft | null>(initialWorkspace.partialChapter);
   const partialChapterRef = useRef<PartialChapterDraft | null>(initialWorkspace.partialChapter);
@@ -146,47 +150,42 @@ const App: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    const restoreApiKey = async () => {
-      let legacyKey = '';
+    const restoreApiKeys = async () => {
+      const restored: AIProviderKeys = { deepseek: '', gemini: '', openai: '' };
+      let legacyGeminiKey = '';
       try {
-        try {
-          legacyKey = localStorage.getItem(LEGACY_GEMINI_KEY_STORAGE) || '';
-        } catch {
-          legacyKey = '';
-        }
-
+        try { legacyGeminiKey = localStorage.getItem(LEGACY_GEMINI_KEY_STORAGE) || ''; } catch { /* browser storage may be blocked */ }
         const secureStore = getSecureKeyStore();
         if (secureStore) {
           try {
-            const encryptedKey = await secureStore.getApiKey();
-            if (encryptedKey) {
-              if (legacyKey) localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
-              if (!cancelled) setApiKey(encryptedKey);
-            } else if (legacyKey) {
-              await secureStore.setApiKey(legacyKey);
-              localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
-              if (!cancelled) setApiKey(legacyKey);
+            const saved = await secureStore.getApiKeys();
+            for (const provider of ['deepseek', 'gemini', 'openai'] as AIProvider[]) {
+              const value = saved?.[provider];
+              if (typeof value === 'string') restored[provider] = value;
             }
+            if (legacyGeminiKey && !restored.gemini) {
+              await secureStore.setApiKey('gemini', legacyGeminiKey);
+              restored.gemini = legacyGeminiKey;
+            }
+            if (legacyGeminiKey) { try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* ignore */ } }
           } catch {
-            // Never keep an old plaintext key on disk if secure migration is unavailable.
-            if (legacyKey) {
-              try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* storage may be blocked */ }
-              if (!cancelled) setApiKey(legacyKey);
+            if (legacyGeminiKey) {
+              restored.gemini = legacyGeminiKey;
+              try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* ignore */ }
             }
-            if (!cancelled) setErrorMessage('Secure API key storage is unavailable. Re-enter and save your key to try again.');
+            if (!cancelled) setErrorMessage('Windows secure API-key storage could not be read. Re-enter and save your provider keys in Settings.');
           }
-        } else if (legacyKey) {
-          // Browser edition keeps the key in memory for this tab only.
-          try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* storage may be blocked */ }
-          if (!cancelled) setApiKey(legacyKey);
+        } else if (legacyGeminiKey) {
+          restored.gemini = legacyGeminiKey;
+          try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* ignore */ }
         }
       } catch {
-        if (!cancelled) setErrorMessage('Could not restore the saved API key. You can add it again in Settings.');
+        if (!cancelled) setErrorMessage('Could not restore the saved provider keys. Add them again in Settings.');
       } finally {
-        if (!cancelled) setApiKeyReady(true);
+        if (!cancelled) { setApiKeys(restored); setApiKeyReady(true); }
       }
     };
-    void restoreApiKey();
+    void restoreApiKeys();
     return () => { cancelled = true; };
   }, []);
 
@@ -227,9 +226,9 @@ const App: React.FC = () => {
       setErrorMessage('Checking saved API key. Please try again in a moment.');
       return;
     }
-    if (!apiKey.trim()) {
+    if (!Object.values(apiKeys).some((key) => key.trim())) {
       setIsGeminiKeyOpen(true);
-      setErrorMessage('Add your Gemini API key before generating a book.');
+      setErrorMessage('Add at least one DeepSeek, Gemini, or OpenAI API key before generating a book.');
       return;
     }
     generationLockRef.current = true;
@@ -246,7 +245,7 @@ const App: React.FC = () => {
 
       if (!activeBook) {
         setStatus(GenerationState.GENERATING_TOC);
-        const structure = await generateBookStructure(topic.trim(), activeConfig, controller.signal, apiKey);
+        const structure = await generateBookStructure(topic.trim(), activeConfig, controller.signal, apiKeys);
         if (stopWritingRef.current) return;
         const chapterTitles = Array.isArray(structure?.tableOfContents)
           ? structure.tableOfContents.filter((item) => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(0, 12)
@@ -323,7 +322,7 @@ const App: React.FC = () => {
               }));
             } catch (checkpointError) { console.warn('Live draft checkpoint unavailable:', checkpointError); }
           },
-          apiKey,
+          apiKeys,
           resumeText
         );
 
@@ -359,9 +358,10 @@ const App: React.FC = () => {
     } catch (error) {
       if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
       const rawMessage = error instanceof Error ? error.message : 'Unable to generate book content.';
-      const safeMessage = rawMessage
-        .split(apiKey).join(apiKey ? '[hidden]' : '')
-        .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[hidden]')
+      const safeMessage = Object.values(apiKeys).reduce(
+        (message, key) => key ? message.split(key).join('[hidden]') : message,
+        rawMessage
+      ).replace(/AIza[0-9A-Za-z_-]{20,}/g, '[hidden]')
         .replace(/([?&]key=)[^&\s]+/gi, '$1[hidden]');
       console.error("Error during book generation:", safeMessage);
       setErrorMessage(safeMessage);
@@ -485,7 +485,7 @@ const App: React.FC = () => {
         </div>
         
         <div className="flex items-center gap-4">
-          <button type="button" onClick={() => setIsGeminiKeyOpen(true)} title="Manage your Gemini API key" className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"><span className="h-2 w-2 rounded-full bg-emerald-400"></span>{apiKey ? "Gemini API ••••••••" : "Add Gemini API Key"}</button>
+          <button type="button" onClick={() => setIsGeminiKeyOpen(true)} title="Manage AI provider API keys" className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"><span className="h-2 w-2 rounded-full bg-emerald-400"></span>{Object.values(apiKeys).filter(Boolean).length} AI provider{Object.values(apiKeys).filter(Boolean).length === 1 ? '' : 's'} connected</button>
           {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || status === GenerationState.GENERATING_TOC || (status === GenerationState.GENERATING_CONTENT && book) || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT || status === GenerationState.GENERATING_TOC ? (
@@ -547,23 +547,22 @@ const App: React.FC = () => {
       </nav>
 
       {/* Configuration Slide-Over Drawer */}
-      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKey={apiKey} onSave={async (value) => {
+      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKeys={apiKeys} onSave={async (provider, value) => {
         const clean = value.trim();
         const secureStore = getSecureKeyStore();
         if (!clean) {
           try {
-            if (secureStore) await secureStore.removeApiKey();
-            localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
-            setApiKey('');
+            if (secureStore) await secureStore.removeApiKey(provider);
+            setApiKeys((current) => ({ ...current, [provider]: '' }));
             return null;
-          } catch (error) { return error instanceof Error ? error.message : 'Could not remove the saved API key.'; }
+          } catch (error) { return error instanceof Error ? error.message : 'Could not remove the saved provider key.'; }
         }
         try {
-          await testGeminiApiKey(clean);
-          if (secureStore) await secureStore.setApiKey(clean);
-          setApiKey(clean);
+          await testAIProviderKey(provider, clean);
+          if (secureStore) await secureStore.setApiKey(provider, clean);
+          setApiKeys((current) => ({ ...current, [provider]: clean }));
           return null;
-        } catch (error) { return error instanceof Error ? error.message : 'Gemini API key verification or secure save failed.'; }
+        } catch (error) { return error instanceof Error ? error.message : 'Provider API key verification or secure save failed.'; }
       }} onClose={closeGeminiKeyDrawer} />
       <ConfigDrawer
         isOpen={isConfigOpen}

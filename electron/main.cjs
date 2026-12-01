@@ -7,7 +7,49 @@ app.setName('aetherscribe');
 
 let mainWindow;
 
-const encryptedKeyPath = () => path.join(app.getPath('userData'), 'gemini-api-key.enc');
+const encryptedKeysPath = () => path.join(app.getPath('userData'), 'ai-provider-keys.enc.json');
+const legacyGeminiKeyPath = () => path.join(app.getPath('userData'), 'gemini-api-key.enc');
+const allowedProviders = new Set(['deepseek', 'gemini', 'openai']);
+async function readEncryptedKeys() {
+  try {
+    const encoded = await fs.readFile(encryptedKeysPath(), 'utf8');
+    const encryptedMap = JSON.parse(encoded);
+    const keys = {};
+    for (const provider of allowedProviders) {
+      if (typeof encryptedMap?.[provider] === 'string') keys[provider] = safeStorage.decryptString(Buffer.from(encryptedMap[provider], 'base64'));
+    }
+    return keys;
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') throw new Error('Saved AI provider keys could not be read from secure storage.');
+  }
+  try {
+    const legacy = await fs.readFile(legacyGeminiKeyPath(), 'utf8');
+    const gemini = safeStorage.decryptString(Buffer.from(legacy, 'base64'));
+    const keys = gemini ? { gemini } : {};
+    if (gemini) await writeEncryptedKeys(keys);
+    await fs.unlink(legacyGeminiKeyPath()).catch(() => {});
+    return keys;
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return {};
+    throw new Error('The previous Gemini API key could not be migrated securely.');
+  }
+}
+async function writeEncryptedKeys(keys) {
+  const encryptedMap = {};
+  for (const provider of allowedProviders) {
+    const value = typeof keys[provider] === 'string' ? keys[provider].trim() : '';
+    if (value) encryptedMap[provider] = safeStorage.encryptString(value).toString('base64');
+  }
+  const target = encryptedKeysPath();
+  if (!Object.keys(encryptedMap).length) {
+    await fs.unlink(target).catch((error) => { if (!error || error.code !== 'ENOENT') throw error; });
+    return;
+  }
+  const temporary = target + '.tmp';
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(temporary, JSON.stringify(encryptedMap), { encoding: 'utf8', mode: 0o600 });
+  await fs.rename(temporary, target);
+}
 
 function assertTrustedKeyStoreSender(event) {
   const senderUrl = event.senderFrame?.url || '';
@@ -22,40 +64,28 @@ function ensureSecureStorage() {
   }
 }
 
-ipcMain.handle('aetherscribe:key:get', async (event) => {
+ipcMain.handle('aetherscribe:keys:get', async (event) => {
   assertTrustedKeyStoreSender(event);
   ensureSecureStorage();
-  try {
-    const encrypted = await fs.readFile(encryptedKeyPath(), 'utf8');
-    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return null;
-    throw new Error('The saved API key could not be read from secure storage.');
-  }
+  return readEncryptedKeys();
 });
-
-ipcMain.handle('aetherscribe:key:set', async (event, value) => {
+ipcMain.handle('aetherscribe:key:set', async (event, provider, value) => {
   assertTrustedKeyStoreSender(event);
   ensureSecureStorage();
-  if (typeof value !== 'string' || value.trim().length < 20 || value.trim().length > 256) {
-    throw new Error('Enter a valid Gemini API key.');
-  }
-  const encrypted = safeStorage.encryptString(value.trim()).toString('base64');
-  const target = encryptedKeyPath();
-  const temporary = target + '.tmp';
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(temporary, encrypted, { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(temporary, target);
+  if (!allowedProviders.has(provider)) throw new Error('Unsupported AI provider.');
+  if (typeof value !== 'string' || value.trim().length < 20 || value.trim().length > 512) throw new Error('Enter a valid provider API key.');
+  const keys = await readEncryptedKeys();
+  keys[provider] = value.trim();
+  await writeEncryptedKeys(keys);
   return true;
 });
-
-ipcMain.handle('aetherscribe:key:remove', async (event) => {
+ipcMain.handle('aetherscribe:key:remove', async (event, provider) => {
   assertTrustedKeyStoreSender(event);
-  try {
-    await fs.unlink(encryptedKeyPath());
-  } catch (error) {
-    if (!error || error.code !== 'ENOENT') throw new Error('The saved API key could not be removed.');
-  }
+  ensureSecureStorage();
+  if (!allowedProviders.has(provider)) throw new Error('Unsupported AI provider.');
+  const keys = await readEncryptedKeys();
+  delete keys[provider];
+  await writeEncryptedKeys(keys);
   return true;
 });
 

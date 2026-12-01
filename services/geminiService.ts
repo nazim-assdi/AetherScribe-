@@ -1,6 +1,6 @@
 import { BookConfig } from "../types";
 
-// API origin. Each user supplies their own Gemini key.
+// API origin. Each user supplies their own provider API keys.
 // Use the bundled local API in the Windows desktop app and local development.
  // Electron serves both the UI and API from 127.0.0.1:4179; Vite uses port 3000.
 const isLocalApp =
@@ -9,11 +9,12 @@ const isLocalApp =
 const API_BASE_URL = isLocalApp ? "" : "https://aetherscribe-api-srai.onrender.com";
 const apiUrl = (path: string) => API_BASE_URL + path;
 
-export const testGeminiApiKey = async (apiKey: string): Promise<void> => {
+export type AIProvider = "deepseek" | "gemini" | "openai";
+export type AIProviderKeys = Record<AIProvider, string>;
+export const testAIProviderKey = async (provider: AIProvider, apiKey: string): Promise<void> => {
   const response = await fetch(apiUrl("/api/ai/test"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ apiKey }),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider, apiKey }),
   });
   if (!response.ok) throw new Error(await parseErrorResponse(response));
 };
@@ -45,7 +46,7 @@ export const generateBookStructure = async (
   topic: string,
   config?: Partial<BookConfig>,
   signal?: AbortSignal,
-  apiKey?: string
+  apiKeys?: AIProviderKeys
 ): Promise<BookStructureResponse> => {
   const response = await fetch(apiUrl("/api/book/structure"), {
     method: "POST",
@@ -53,7 +54,7 @@ export const generateBookStructure = async (
     body: JSON.stringify({
       topic,
       language: "Bengali",
-      apiKey,
+      apiKeys,
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
@@ -88,14 +89,14 @@ export const generateChapterContent = async (
   config?: Partial<BookConfig>,
   signal?: AbortSignal,
   onProgress?: (content: string) => void,
-  apiKey?: string,
+  apiKeys?: AIProviderKeys,
   partialContent?: string
 ): Promise<ChapterContentResponse> => {
   const response = await fetch(apiUrl("/api/book/chapter"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      apiKey,
+      apiKeys,
       partialContent,
       bookTitle,
       chapterTitle,
