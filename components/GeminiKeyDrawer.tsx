@@ -7,7 +7,7 @@ interface GeminiKeyDrawerProps {
   onClose: () => void;
 }
 const PROVIDERS: { id: AIProvider; name: string; description: string; url: string; placeholder: string }[] = [
-  { id: 'deepseek', name: 'DeepSeek', description: 'DeepSeek V4 Pro · Primary writing model', url: 'https://platform.deepseek.com/api_keys', placeholder: 'DeepSeek API key' },
+  { id: 'deepseek', name: 'DeepSeek', description: 'DeepSeek Flash · Low-cost primary model', url: 'https://platform.deepseek.com/api_keys', placeholder: 'DeepSeek API key' },
   { id: 'gemini', name: 'Google Gemini', description: 'Gemini 4 Argon · Paid API fallback', url: 'https://aistudio.google.com/app/apikey', placeholder: 'Gemini API key' },
   { id: 'openai', name: 'OpenAI', description: 'GPT-6.2 Astra · Final fallback model', url: 'https://platform.openai.com/api-keys', placeholder: 'OpenAI API key' },
 ];

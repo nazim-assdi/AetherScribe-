@@ -20,7 +20,7 @@ type AIProvider = "deepseek" | "gemini" | "openai";
 type AIProviderKeys = Partial<Record<AIProvider, string>>;
 interface ResolvedAISettings { apiKeys: AIProviderKeys; providers: AIProvider[]; }
 const PROVIDER_ORDER: AIProvider[] = ["deepseek", "gemini", "openai"];
-const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-v4-pro", gemini: MODEL_NAME, openai: "gpt-6.2-astra" };
+const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-flash", gemini: MODEL_NAME, openai: "gpt-6.2-astra" };
 class HttpError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
