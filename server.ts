@@ -135,7 +135,7 @@ async function generateProviderText(settings: ResolvedAISettings, prompt: string
 
 function isDailyQuotaError(error: unknown): boolean {
   const message = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase();
-  return /quota|resource_exhausted|insufficient_quota|rate_limit_exceeded|requests per day|perday|billing_hard_limit/i.test(message);
+  return /quota|resource_exhausted|insufficient_quota|insufficient[_ ]balance|out of balance|rate_limit_exceeded|requests per day|perday|billing_hard_limit/i.test(message);
 }
 function isModelOverloaded(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
@@ -145,8 +145,9 @@ function isModelOverloaded(error: unknown): boolean {
 }
 function isProviderFallbackError(error: unknown): boolean {
   const status = extractErrorStatus(error);
-  if ([408, 429, 500, 502, 503, 504].includes(status)) return true;
   const message = error instanceof Error ? error.message : String(error ?? "");
+  if (status === 402 && /insufficient[_ ]balance|out of balance|quota|billing|payment required/i.test(message)) return true;
+  if ([408, 429, 500, 502, 503, 504].includes(status)) return true;
   return /fetch failed|network error|econnreset|econnrefused|etimedout|socket hang up|temporary failure/i.test(message);
 }
 async function withProviderFallback<T>(settings: ResolvedAISettings, operation: (provider: AIProvider, apiKey: string) => Promise<T>): Promise<T> {
@@ -243,6 +244,7 @@ function redactSecrets(value: string): string {
 function extractErrorMessage(error: unknown): string {
   const raw = redactSecrets(error instanceof Error ? error.message : String(error ?? ""));
   const status = extractErrorStatus(error);
+  if (status === 402 && isDailyQuotaError(error)) return "An AI provider has insufficient account balance or quota. AetherScribe tried the configured fallback providers where possible. " + raw;
   if (status === 429 || isDailyQuotaError(error)) return "An AI provider reached its usage quota or rate limit. AetherScribe tried the configured fallback providers where possible. " + raw;
   if (status === 503 || status === 502 || status === 504 || isModelOverloaded(error)) return "The configured AI provider service is temporarily unavailable. AetherScribe tried the next configured provider where possible. Your saved writing progress is safe; choose Continue Writing to retry. " + raw;
   if (status === 401 || status === 403 || /invalid api key|incorrect api key|authentication_error|unauthorized/i.test(raw)) return "An AI provider rejected its API key. Check that provider's key in AetherScribe Settings. " + raw;
