@@ -83,7 +83,7 @@ const GeminiKeyDrawer: React.FC<GeminiKeyDrawerProps> = ({ isOpen, apiKeys, onSa
                     <button type="button" onClick={() => setVisible((v) => ({ ...v, [provider.id]: !v[provider.id] }))} className="rounded-xl border border-zinc-700 px-3 text-xs font-semibold text-zinc-300">{visible[provider.id] ? 'Hide' : 'Show'}</button>
                   </div>
                   {errors[provider.id] && <p role="alert" className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs leading-relaxed text-red-300">{errors[provider.id]}</p>}
-                  <button type="button" disabled={drafts[provider.id].trim().length < 20 || saving !== null} onClick={() => void save(provider.id)} className="mt-3 w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">{saving === provider.id ? 'Verifying…' : 'Verify & Save ' + provider.name + ' Key'}</button>
+                  <button type="button" disabled={drafts[provider.id].trim().length < 8 || saving !== null} onClick={() => void save(provider.id)} className="mt-3 w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">{saving === provider.id ? 'Checking API key…' : 'Verify & Save ' + provider.name + ' Key'}</button>
                 </div>
               )}
               {errors[provider.id] && apiKeys[provider.id] && !editing[provider.id] && <p role="alert" className="mt-2 text-xs text-red-300">{errors[provider.id]}</p>}

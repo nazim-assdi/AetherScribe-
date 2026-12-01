@@ -73,7 +73,7 @@ ipcMain.handle('aetherscribe:key:set', async (event, provider, value) => {
   assertTrustedKeyStoreSender(event);
   ensureSecureStorage();
   if (!allowedProviders.has(provider)) throw new Error('Unsupported AI provider.');
-  if (typeof value !== 'string' || value.trim().length < 20 || value.trim().length > 512) throw new Error('Enter a valid provider API key.');
+  if (typeof value !== 'string' || value.trim().length < 8 || value.trim().length > 512) throw new Error('Enter a valid provider API key.');
   const keys = await readEncryptedKeys();
   keys[provider] = value.trim();
   await writeEncryptedKeys(keys);

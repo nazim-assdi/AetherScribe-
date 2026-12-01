@@ -38,7 +38,7 @@ function resolveAISettings(rawAIKeys: unknown, legacyGeminiKey?: unknown): Resol
     const candidate = raw[provider];
     const value = typeof candidate === "string" ? candidate.trim() : "";
     if (value) {
-      if (value.length < 20 || value.length > 512) throw new HttpError(400, "The " + provider + " API key format is not valid.");
+      if (value.length < 8 || value.length > 512) throw new HttpError(400, "The " + provider + " API key length is not valid.");
       apiKeys[provider] = value;
     }
   }
@@ -321,7 +321,44 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
     const provider = req.body?.provider;
     if (!isAIProvider(provider)) throw new HttpError(400, "Choose a supported AI provider.");
     const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
-    if (key.length < 20 || key.length > 512) throw new HttpError(400, "Enter a valid " + provider + " API key.");
+    if (key.length < 8 || key.length > 512) throw new HttpError(400, "Enter a valid " + provider + " API key.");
+    if (provider === "deepseek" || provider === "openai") {
+      // Verify authentication through the provider's model-catalog endpoint.
+      // This does not generate text or consume model tokens/credits.
+      const modelsUrl = provider === "deepseek"
+        ? "https://api.deepseek.com/models"
+        : "https://api.openai.com/v1/models";
+      const validationResponse = await fetch(modelsUrl, {
+        method: "GET",
+        headers: { Authorization: "Bearer " + key, Accept: "application/json" },
+      });
+      const validationData = await readProviderResponse(validationResponse);
+      if (!validationResponse.ok) {
+        throw getProviderError(validationResponse.status, getProviderMessage(validationData));
+      }
+      const modelList = typeof validationData === "object" && validationData !== null
+        ? (validationData as Record<string, unknown>).data
+        : null;
+      if (!Array.isArray(modelList)) {
+        throw new HttpError(502, provider + " accepted the request but returned an unreadable model list.");
+      }
+      const hasConfiguredModel = modelList.some((item) =>
+        typeof item === "object" && item !== null &&
+        (item as Record<string, unknown>).id === PROVIDER_MODELS[provider]
+      );
+      res.json({
+        ok: true,
+        provider,
+        model: PROVIDER_MODELS[provider],
+        modelAvailable: hasConfiguredModel,
+        message: hasConfiguredModel
+          ? provider + " API key verified successfully."
+          : provider + " API key verified. The configured writing model is not listed for this key; generation may use the next fallback provider.",
+      });
+      return;
+    }
+
+    // Gemini connection check remains unchanged for compatibility.
     const settings: ResolvedAISettings = { apiKeys: { [provider]: key }, providers: [provider] };
     const output = await generateProviderText(settings,
       'Return this exact JSON object: {"ok": true, "message": "AI connection is ready."}',

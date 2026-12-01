@@ -15,7 +15,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 ## AI models
 
-The local Windows and development server support three independently verified provider keys in this order: DeepSeek (deepseek-flash, thinking enabled), Google Gemini (gemini-3.8-flash), then OpenAI (gpt-6.2-sol, high reasoning effort). Quota, rate-limit, network, and temporary server errors trigger the next configured provider. Invalid keys and malformed requests are reported instead of silently sent to a different provider. Chapter streams preserve partial text before provider failover.
+The local Windows and development server support three independently verified provider keys in this order: DeepSeek (deepseek-flash, thinking enabled), Google Gemini (gemini-3.8-flash), then OpenAI (gpt-6.2-sol, high reasoning effort). DeepSeek and OpenAI credentials are verified through their model-list endpoints without generating text or consuming tokens. Quota, rate-limit, network, and temporary server errors trigger the next configured provider. Invalid keys and malformed requests are reported instead of silently sent to a different provider. Chapter streams preserve partial text before provider failover.
 
 ## API key handling
 
