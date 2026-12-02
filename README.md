@@ -16,7 +16,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 ## AI models
 
-The local Windows and development server run in strict Free Mode with Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) only. Gemini 3.5 Flash-Lite uses its default thinking mode for both book-outline and chapter generation; no HIGH override is sent. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
+The local Windows and development server run in strict Free Mode with Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) only. Gemini 3.5 Flash-Lite explicitly uses `ThinkingLevel.MINIMAL` for both book-outline and streaming chapter generation. The Author Console displays the active Thinking mode. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
 
 ## DeepSeek Chat app
 

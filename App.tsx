@@ -648,17 +648,27 @@ const App: React.FC = () => {
                   <span>{(book?.config ?? bookConfig).chapterCount} Chapters</span>
                 </div>
                 
+                <div className="mb-6 flex items-center justify-between rounded-xl border border-indigo-500/20 bg-indigo-500/5 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="relative flex h-2 w-2">
+                      {(status === GenerationState.GENERATING_TOC || status === GenerationState.GENERATING_CONTENT) && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-60"></span>}
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-400"></span>
+                    </span>
+                    <span className="text-xs font-bold text-indigo-200">AI Thinking Enabled</span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">Minimal</span>
+                </div>
                 <div className="space-y-8">
                   <div className="relative pl-6 border-l-2 border-zinc-800">
                     <div className={`absolute -left-[5px] top-0 w-2 h-2 rounded-full ${status === GenerationState.GENERATING_TOC ? 'bg-indigo-500 ring-4 ring-indigo-500/20' : 'bg-green-500'}`}></div>
                     <p className={`text-xs font-black mb-1 ${status === GenerationState.GENERATING_TOC ? 'text-indigo-400' : 'text-zinc-400'}`}>01. ARCHITECTURE</p>
-                    <p className="text-sm text-zinc-500">Generating chapters and structure.</p>
+                    <p className="text-sm text-zinc-500">Thinking through the book structure and chapter plan.</p>
                   </div>
 
                   <div className="relative pl-6 border-l-2 border-zinc-800">
                     <div className={`absolute -left-[5px] top-0 w-2 h-2 rounded-full ${status === GenerationState.GENERATING_CONTENT ? 'bg-indigo-500 ring-4 ring-indigo-500/20' : status === GenerationState.COMPLETED ? 'bg-green-500' : 'bg-zinc-800'}`}></div>
                     <p className={`text-xs font-black mb-1 ${status === GenerationState.GENERATING_CONTENT ? 'text-indigo-400' : status === GenerationState.COMPLETED ? 'text-zinc-400' : 'text-zinc-600'}`}>02. COMPOSITION</p>
-                    <p className="text-sm text-zinc-500">Drafting high-quality literary prose.</p>
+                    <p className="text-sm text-zinc-500">Thinking through and composing high-quality literary prose.</p>
                   </div>
                 </div>
                 

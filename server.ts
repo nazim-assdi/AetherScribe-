@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import express from "express";
 import type { Request, Response } from "express";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 if (!process.env.GEMINI_API_KEY) {
   dotenv.config({ path: ".env.local" });
@@ -96,6 +96,7 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
       config: {
         responseMimeType: "application/json",
         maxOutputTokens: responseSchema ? 8192 : 65536,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
       },
     });
@@ -361,8 +362,8 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
       model: MODEL_NAME,
       modelAvailable: true,
       thinkingEnabled: true,
-      thinkingMode: "MODEL_DEFAULT",
-      message: "Gemini 3.5 Flash-Lite API key verified. Default thinking mode is enabled.",
+      thinkingLevel: "MINIMAL",
+      message: "Gemini 3.5 Flash-Lite API key verified. MINIMAL thinking is explicitly enabled.",
     });
   } catch (error) {
     res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
@@ -614,7 +615,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           if (provider === "gemini") {
             const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
               model: PROVIDER_MODELS.gemini, contents: prompt,
-              config: { maxOutputTokens: 65536 },
+              config: { maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } },
             }), 1);
             for await (const chunk of stream) {
               if (clientDisconnected) break;
