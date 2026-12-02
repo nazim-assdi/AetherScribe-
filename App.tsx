@@ -656,7 +656,7 @@ const App: React.FC = () => {
                     </span>
                     <span className="text-xs font-bold text-indigo-200">AI Thinking Enabled</span>
                   </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">Minimal</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">High</span>
                 </div>
                 <div className="space-y-8">
                   <div className="relative pl-6 border-l-2 border-zinc-800">

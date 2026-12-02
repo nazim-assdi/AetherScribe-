@@ -96,7 +96,7 @@ async function generateWithProvider(provider: AIProvider, apiKey: string, prompt
       config: {
         responseMimeType: "application/json",
         maxOutputTokens: responseSchema ? 8192 : 65536,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
         ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
       },
     });
@@ -362,8 +362,8 @@ app.post("/api/ai/test", async (req: Request, res: Response) => {
       model: MODEL_NAME,
       modelAvailable: true,
       thinkingEnabled: true,
-      thinkingLevel: "MINIMAL",
-      message: "Gemini 3.5 Flash-Lite API key verified. MINIMAL thinking is explicitly enabled.",
+      thinkingLevel: "HIGH",
+      message: "Gemini 3.5 Flash-Lite API key verified. HIGH thinking is explicitly enabled.",
     });
   } catch (error) {
     res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
@@ -455,6 +455,10 @@ Tasks:
 3. The author name MUST be "নাজিম".
 4. Return EXACTLY ${chapterCount} Bengali chapter titles with a cohesive, useful progression.
 5. Ensure the outline can be developed as a complete, publishable Bengali manuscript.
+6. Check that the sequence is logical, chapter titles are distinct, and there are no contradictory or unsupported claims.
+7. For mathematical, scientific, historical, financial, or other factual topics, do not invent formulas, dates, statistics, sources, or numerical claims. Use only information you can state reliably; qualify uncertainty rather than guessing.
+
+Before returning, silently review the outline for language quality, spelling, logical order, repetition, factual caution, and numerical consistency. Correct any issue you find.
 
 Output valid JSON only. Every reader-facing string value in the JSON must be in Bengali. Set the language field to "Bengali".`;
     const text = await generateProviderText(aiSettings, prompt, {
@@ -551,6 +555,16 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "",
       "Critical Writing Rules:",
       '- DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".',
+      "ACCURACY AND ERROR-CHECKING REQUIREMENTS (MANDATORY):",
+      "- Accuracy is more important than sounding confident. Never invent facts, quotations, citations, book references, dates, names, statistics, formulas, definitions, or sources.",
+      "- Check every factual statement and keep claims within reliable knowledge or the supplied context. If a detail cannot be verified, clearly qualify it in Bengali or omit unsupported precision instead of guessing.",
+      "- Proofread the entire chapter sentence by sentence for Bengali spelling, grammar, punctuation, word choice, readability, paragraph flow, repetition, contradictions, and consistent names, dates, units, and terminology.",
+      "- MATHEMATICAL ACCURACY: independently recompute every arithmetic operation, fraction, percentage, ratio, average, conversion, date calculation, financial example, and numerical result before writing it.",
+      "- For each equation or worked solution, verify every step; substitute the final answer back into the original equation or conditions when possible. Check signs, decimal places, fractions, units, rounding, and whether the result is plausible.",
+      "- Keep all numbers consistent between the explanation, examples, tables, and conclusion. Never silently change given values or present an estimate as an exact answer.",
+      "- For mathematical or scientific topics, define symbols and units, show enough steps for readers to audit the result, and state assumptions. If a problem is ambiguous or cannot be solved confidently, explain the limitation instead of fabricating an answer.",
+      "- Before returning the chapter, perform a separate silent accuracy review of the full draft and correct every issue you detect. Apply the same review to the continuation summary.",
+      "QUALITY CONTROL: Do not sacrifice the 1000-word minimum, Bengali fluency, or narrative continuity while correcting errors.",
       '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
       "- Write every sentence in natural, standard modern Bengali (প্রমিত চলিত বাংলা), using Bengali script. Do not switch to English or Banglish, even if the topic, book title, or source material is in English.",
       "- Keep explanations, examples, quotations, headings, and the internal continuation summary in Bengali. Translate the meaning of English source material into fluent Bengali rather than copying English sentences.",
@@ -615,7 +629,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           if (provider === "gemini") {
             const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
               model: PROVIDER_MODELS.gemini, contents: prompt,
-              config: { maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } },
+              config: { maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
             }), 1);
             for await (const chunk of stream) {
               if (clientDisconnected) break;
