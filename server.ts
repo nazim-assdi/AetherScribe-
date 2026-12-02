@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import express from "express";
 import type { Request, Response } from "express";
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 
 if (!process.env.GEMINI_API_KEY) {
   dotenv.config({ path: ".env.local" });
@@ -13,45 +13,192 @@ if (!process.env.GEMINI_API_KEY) {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_NAME = "gemini-4-hydrogen";
+// Keep the model selected by the app; an outdated environment variable must not override it.
+const MODEL_NAME = "gemini-3.5-flash-lite";
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "PLACEHOLDER_API_KEY") {
-    throw new HttpError(
-      500,
-      "GEMINI_API_KEY is not configured. Please set it in Settings > Secrets."
-    );
+type AIProvider = "deepseek" | "gemini" | "openai";
+type AIProviderKeys = Partial<Record<AIProvider, string>>;
+interface ResolvedAISettings { apiKeys: AIProviderKeys; providers: AIProvider[]; }
+// Strict no-paid-usage mode: the Gemini free-tier model is the only enabled provider.
+const PROVIDER_ORDER: AIProvider[] = ["gemini"];
+const PROVIDER_MODELS: Record<AIProvider, string> = { deepseek: "deepseek-flash", gemini: MODEL_NAME, openai: "gpt-6.2-astra" };
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+function getGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({ apiKey, httpOptions: { headers: { "User-Agent": "aetherscribe-build" } } });
+}
+function isAIProvider(value: unknown): value is AIProvider {
+  return value === "deepseek" || value === "gemini" || value === "openai";
+}
+function resolveAISettings(rawAIKeys: unknown, legacyGeminiKey?: unknown): ResolvedAISettings {
+  const raw = typeof rawAIKeys === "object" && rawAIKeys !== null ? rawAIKeys as Record<string, unknown> : {};
+  const apiKeys: AIProviderKeys = {};
+  for (const provider of PROVIDER_ORDER) {
+    const candidate = raw[provider];
+    const value = typeof candidate === "string" ? candidate.trim() : "";
+    if (value) {
+      if (value.length < 8 || value.length > 512) throw new HttpError(400, "The " + provider + " API key length is not valid.");
+      apiKeys[provider] = value;
+    }
   }
-
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
+  if (!apiKeys.gemini && typeof legacyGeminiKey === "string" && legacyGeminiKey.trim()) apiKeys.gemini = legacyGeminiKey.trim();
+  const providers = PROVIDER_ORDER.filter((provider) => Boolean(apiKeys[provider]));
+  if (!providers.length) throw new HttpError(400, "Free Mode requires a Google Gemini API key. DeepSeek and OpenAI API calls are paid and disabled to prevent charges.");
+  return { apiKeys, providers };
+}
+type FetchResponse = Awaited<ReturnType<typeof fetch>>;
+async function readProviderResponse(response: FetchResponse): Promise<unknown> {
+  const raw = await response.text();
+  if (!raw) return {};
+  try { return JSON.parse(raw) as unknown; } catch { return { error: { message: raw.slice(0, 1000) } }; }
+}
+function getProviderMessage(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "The provider returned an unreadable response.";
+  const error = (data as Record<string, unknown>).error;
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && error !== null && typeof (error as Record<string, unknown>).message === "string") return (error as Record<string, string>).message;
+  return "The provider returned an error response.";
+}
+function getProviderError(status: number, message: string): HttpError {
+  return new HttpError(status, redactSecrets(message).slice(0, 1200) || "The AI provider request failed (" + status + ").");
+}
+function extractCompatibleOutput(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "";
+  const choices = (data as Record<string, unknown>).choices;
+  if (!Array.isArray(choices)) return "";
+  const message = (choices[0] as Record<string, unknown> | undefined)?.message as Record<string, unknown> | undefined;
+  return typeof message?.content === "string" ? message.content.trim() : "";
+}
+function extractResponsesOutput(data: unknown): string {
+  if (typeof data !== "object" || data === null) return "";
+  const object = data as Record<string, unknown>;
+  if (typeof object.output_text === "string") return object.output_text.trim();
+  const output = Array.isArray(object.output) ? object.output : [];
+  const pieces: string[] = [];
+  for (const item of output) {
+    if (typeof item !== "object" || item === null) continue;
+    const content = (item as Record<string, unknown>).content;
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      if (typeof part !== "object" || part === null) continue;
+      const textPart = part as Record<string, unknown>;
+      if (textPart.type === "output_text" && typeof textPart.text === "string") pieces.push(textPart.text);
+    }
+  }
+  return pieces.join("").trim();
+}
+async function generateWithProvider(provider: AIProvider, apiKey: string, prompt: string, responseSchema?: unknown): Promise<string> {
+  if (provider === "gemini") {
+    const response = await getGeminiClient(apiKey).models.generateContent({
+      model: PROVIDER_MODELS.gemini, contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        maxOutputTokens: responseSchema ? 8192 : 65536,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+        ...(responseSchema ? { responseSchema: responseSchema as never } : {}),
       },
-    },
+    });
+    return (response.text ?? "").trim();
+  }
+  if (provider === "deepseek") {
+    const response = await fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
+        thinking: { type: "enabled" }, reasoning_effort: "high",
+        max_tokens: responseSchema ? 8192 : 393216,
+        ...(responseSchema ? { response_format: { type: "json_object" } } : {}),
+      }),
+    });
+    const data = await readProviderResponse(response);
+    if (!response.ok) throw getProviderError(response.status, getProviderMessage(data));
+    return extractCompatibleOutput(data);
+  }
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: PROVIDER_MODELS.openai,
+      input: prompt,
+      reasoning: { effort: "high" },
+      max_output_tokens: responseSchema ? 8192 : 128000,
+      ...(responseSchema ? { text: { format: { type: "json_object" } } } : {}),
+    }),
+  });
+  const data = await readProviderResponse(response);
+  if (!response.ok) throw getProviderError(response.status, getProviderMessage(data));
+  return extractResponsesOutput(data);
+}
+async function generateProviderText(settings: ResolvedAISettings, prompt: string, responseSchema?: unknown): Promise<string> {
+  return withProviderFallback(settings, async (provider, apiKey) => {
+    const result = await withRetry(() => generateWithProvider(provider, apiKey, prompt, responseSchema), 1);
+    if (!result.trim()) throw new HttpError(502, provider + " returned an empty response.");
+    return result;
   });
 }
 
-class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
 function isDailyQuotaError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    msg.includes("GenerateRequestsPerDay") ||
-    msg.includes("PerDay") ||
-    msg.includes("limit exceeded on Free Tier")
-  );
+  const message = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase();
+  return /quota|resource_exhausted|insufficient_quota|insufficient[_ ]balance|out of balance|rate_limit_exceeded|requests per day|perday|billing_hard_limit/i.test(message);
+}
+function isModelOverloaded(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const status = extractErrorStatus(error);
+  return status === 503 || status === 502 || status === 504 || (status === 429 && !isDailyQuotaError(error)) ||
+    /high demand|temporarily overloaded|service unavailable|\bUNAVAILABLE\b|overloaded/i.test(message);
+}
+function isProviderFallbackError(error: unknown): boolean {
+  const status = extractErrorStatus(error);
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (status === 402 && /insufficient[_ ]balance|out of balance|quota|billing|payment required/i.test(message)) return true;
+  if ([408, 429, 500, 502, 503, 504].includes(status)) return true;
+  return /fetch failed|network error|econnreset|econnrefused|etimedout|socket hang up|temporary failure/i.test(message);
+}
+async function withProviderFallback<T>(settings: ResolvedAISettings, operation: (provider: AIProvider, apiKey: string) => Promise<T>): Promise<T> {
+  let lastError: unknown = null;
+  for (let index = 0; index < settings.providers.length; index++) {
+    const provider = settings.providers[index];
+    const apiKey = settings.apiKeys[provider];
+    if (!apiKey) continue;
+    try {
+      const value = await operation(provider, apiKey);
+      if (index > 0) console.warn("AetherScribe completed generation using fallback provider: " + provider);
+      return value;
+    } catch (error) {
+      lastError = error;
+      if (!isProviderFallbackError(error)) throw error;
+      const next = settings.providers[index + 1];
+      if (next) console.warn(provider + " is unavailable or rate-limited; trying configured fallback provider: " + next);
+      else break;
+    }
+  }
+  if (lastError) {
+    const status = extractErrorStatus(lastError);
+    throw new HttpError(status >= 400 && status <= 599 ? status : 503,
+      "All configured AI providers were unavailable or rate-limited. Your manuscript progress is safe; use Continue Writing to retry. Last provider error: " + extractErrorMessage(lastError));
+  }
+  throw new HttpError(503, "No configured AI provider is available. Add an API key in Settings.");
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+function getRetryAfterMs(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const candidate = error as {
+    headers?: { get?: (name: string) => string | null };
+    response?: { headers?: { get?: (name: string) => string | null } };
+  };
+  const headers = candidate.headers ?? candidate.response?.headers;
+  const value = headers?.get?.("retry-after");
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(30000, seconds * 1000);
+  const dateMs = Date.parse(value);
+  return Number.isFinite(dateMs) ? Math.max(0, Math.min(30000, dateMs - Date.now())) : null;
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -60,11 +207,13 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
       lastError = error;
       const status = extractErrorStatus(error);
       const isRetryable =
-        (status === 500 || status === 503 || (status === 429 && !isDailyQuotaError(error)));
-      if (!isRetryable || attempt === maxRetries) {
-        throw error;
-      }
-      const delayMs = 500 * Math.pow(2, attempt);
+        status === 408 || status === 500 || status === 502 || status === 503 ||
+        status === 504 || (status === 429 && !isDailyQuotaError(error));
+      if (!isRetryable || attempt === maxRetries) throw error;
+      const retryAfter = getRetryAfterMs(error);
+      const exponentialDelay = Math.min(12000, 1000 * Math.pow(2, attempt));
+      const jitter = Math.floor(Math.random() * 650);
+      const delayMs = retryAfter ?? exponentialDelay + jitter;
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
@@ -72,45 +221,41 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
 }
 
 function extractErrorStatus(error: unknown): number {
-  if (error instanceof HttpError) {
-    return error.status;
-  }
+  if (error instanceof HttpError) return error.status;
   if (typeof error === "object" && error !== null) {
-    const err = error as { status?: unknown; statusCode?: unknown };
-    if (typeof err.status === "number") return err.status;
-    if (typeof err.statusCode === "number") return err.statusCode;
+    const err = error as {
+      status?: unknown;
+      statusCode?: unknown;
+      code?: unknown;
+      response?: { status?: unknown };
+    };
+    for (const value of [err.status, err.statusCode, err.response?.status, err.code]) {
+      if (typeof value === "number" && value >= 100 && value <= 599) return value;
+      if (typeof value === "string" && /^\d{3}$/.test(value)) return Number(value);
+      if (typeof value === "string" && value.toUpperCase() === "UNAVAILABLE") return 503;
+    }
   }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/insufficient_quota|billing_hard_limit|rate_limit_exceeded|quota exceeded/i.test(message)) return 429;
+  if (/\b503\b|high demand|temporarily overloaded|\bUNAVAILABLE\b/i.test(message)) return 503;
+  if (/\b429\b|RESOURCE_EXHAUSTED/i.test(message)) return 429;
   return 500;
 }
 
+function redactSecrets(value: string): string {
+  return value
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
+    .replace(/([?&]key=)[^&\s]+/gi, "$1[redacted]");
+}
+
 function extractErrorMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const raw = redactSecrets(error instanceof Error ? error.message : String(error ?? ""));
   const status = extractErrorStatus(error);
-
-  if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
-    return "Gemini API quota exceeded for the free tier (20 requests/day). Please wait for the quota to reset or select a billing-enabled API key in Settings > Secrets.";
-  }
-  if (status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
-    return "Your Gemini API key is invalid or lacks permission. Please verify it in Settings > Secrets.";
-  }
-
-  // Unwrap nested JSON error messages returned by the SDK if present
-  try {
-    const outer = JSON.parse(raw) as { error?: { message?: string } };
-    const innerRaw = outer?.error?.message;
-    if (typeof innerRaw === "string") {
-      try {
-        const inner = JSON.parse(innerRaw) as { error?: { message?: string } };
-        if (inner?.error?.message) return inner.error.message;
-      } catch {
-        return innerRaw;
-      }
-    }
-  } catch {
-    // Not a JSON-wrapped error string
-  }
-
-  return raw || "An unexpected error occurred while communicating with Gemini.";
+  if (status === 402 && isDailyQuotaError(error)) return "An AI provider has insufficient account balance or quota. AetherScribe tried the configured fallback providers where possible. " + raw;
+  if (status === 429 || isDailyQuotaError(error)) return "An AI provider reached its usage quota or rate limit. AetherScribe tried the configured fallback providers where possible. " + raw;
+  if (status === 503 || status === 502 || status === 504 || isModelOverloaded(error)) return "The configured AI provider service is temporarily unavailable. AetherScribe tried the next configured provider where possible. Your saved writing progress is safe; choose Continue Writing to retry. " + raw;
+  if (status === 401 || status === 403 || /invalid api key|incorrect api key|authentication_error|unauthorized/i.test(raw)) return "An AI provider rejected its API key. Check that provider's key in AetherScribe Settings. " + raw;
+  return raw || "An unexpected error occurred while communicating with the AI provider.";
 }
 
 function parseModelJson<T>(raw: string): T {
@@ -123,7 +268,108 @@ function parseModelJson<T>(raw: string): T {
 }
 
 const app = express();
-app.use(express.json({ limit: "2mb" }));
+app.disable("x-powered-by");
+app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
+app.use(express.json({ limit: "1mb" }));
+
+const configuredCorsOrigins = new Set(
+  (process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
+const electronOrigins = new Set(["http://127.0.0.1:4179", "http://localhost:4179"]);
+app.use((req: Request, res: Response, next) => {
+  const origin = req.headers.origin;
+  if (origin && (configuredCorsOrigins.has(origin) || electronOrigins.has(origin))) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "86400");
+  }
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+app.use("/api/", (req: Request, res: Response, next) => {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  if (rateBuckets.size > 1000) {
+    for (const [ip, entry] of rateBuckets) {
+      if (entry.resetAt <= now) rateBuckets.delete(ip);
+    }
+  }
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    next();
+    return;
+  }
+  if (bucket.count >= 30) {
+    res.setHeader("Retry-After", Math.ceil((bucket.resetAt - now) / 1000));
+    res.status(429).json({ error: "Too many requests. Please wait a minute before trying again." });
+    return;
+  }
+  bucket.count += 1;
+  next();
+});
+
+app.get("/api/health", (_req: Request, res: Response) => {
+  res.json({ ok: true, app: "AetherScribe", model: MODEL_NAME, mode: "free-only", paidFallbacks: false, apiKeyMode: "per-user" });
+});
+
+app.post("/api/ai/test", async (req: Request, res: Response) => {
+  try {
+    if (req.body?.provider !== "gemini") {
+      throw new HttpError(403, "Free Mode uses Gemini 3.5 Flash-Lite only. Paid DeepSeek and OpenAI API calls are disabled.");
+    }
+    const key = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+    if (key.length < 8 || key.length > 512) throw new HttpError(400, "Enter a valid Gemini API key.");
+
+    // Verify access through Google's model catalog without generating content or spending tokens.
+    const validationResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
+      method: "GET",
+      headers: { "x-goog-api-key": key, Accept: "application/json" },
+    });
+    const validationData = await readProviderResponse(validationResponse);
+    if (!validationResponse.ok) throw getProviderError(validationResponse.status, getProviderMessage(validationData));
+
+    const modelList = typeof validationData === "object" && validationData !== null
+      ? (validationData as Record<string, unknown>).models
+      : null;
+    if (!Array.isArray(modelList)) {
+      throw new HttpError(502, "Gemini accepted the request but returned an unreadable model list.");
+    }
+    const modelAvailable = modelList.some((item) => {
+      if (typeof item !== "object" || item === null) return false;
+      const model = item as Record<string, unknown>;
+      const modelId = String(model.name ?? model.id ?? "").split("/").pop() || "";
+      return modelId === MODEL_NAME &&
+        Array.isArray(model.supportedGenerationMethods) &&
+        model.supportedGenerationMethods.includes("generateContent");
+    });
+    if (!modelAvailable) {
+      throw new HttpError(403, "This Gemini API key does not list gemini-3.5-flash-lite as an available generateContent model.");
+    }
+    res.json({
+      ok: true,
+      provider: "gemini",
+      model: MODEL_NAME,
+      modelAvailable: true,
+      thinkingEnabled: true,
+      thinkingLevel: "HIGH",
+      message: "Gemini 3.5 Flash-Lite API key verified. HIGH thinking is explicitly enabled.",
+    });
+  } catch (error) {
+    res.status(extractErrorStatus(error)).json({ error: extractErrorMessage(error) });
+  }
+});
+
 
 const ALLOWED_TONES = new Set([
   "Literary",
@@ -188,56 +434,72 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
-    const ai = getGeminiClient();
+    const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
+    const prompt = `Act as a world-class Bengali-language book editor at a major publishing house. Create a professional book about: "${topic}".
 
-    const response = await withRetry(() =>
-      ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: `Act as a world-class literary editor at a major publishing house. A client wants a professional book on: "${topic}".
+MANDATORY LANGUAGE REQUIREMENT:
+- Write the entire manuscript in Bengali (বাংলা) only, regardless of the language used in the topic or instructions.
+- All book titles, chapter titles, genre labels, descriptions, and other reader-facing text MUST be written in natural Bengali script.
+- Do not write English sentences or transliterated Banglish. Use English words only when a technical or proper term has no natural Bengali equivalent, and explain it in Bengali.
+- Use standard modern Bengali (প্রমিত চলিত বাংলা), with clear, polished phrasing suitable for Bangladeshi readers.
 
-    Editorial Brief:
-    - Writing Tone: ${tone}
-    - Target Audience: ${targetAudience}
-    - Exact Chapter Count: ${chapterCount} chapters
-    ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
+Editorial Brief:
+- Writing Tone: ${tone}
+- Target Audience: ${targetAudience}
+- Exact Chapter Count: ${chapterCount} chapters
+${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
-    Tasks:
-    1. Detect the primary language of the input (Bengali, English, etc.).
-    2. Design a deep, meaningful book structure in that same language tailored to the requested writing tone ("${tone}") and target audience ("${targetAudience}").
-    3. The title must be sophisticated, evocative, and reflect the "${tone}" tone.
-    4. The author name MUST be "Najim" (or "নাজিম" if the detected language is Bengali).
-    5. Table of contents must have EXACTLY ${chapterCount} chapters with a cohesive narrative arc (Introduction, Development, Deep Insight, Conclusion) suited to the requested tone and audience.
+Tasks:
+1. Design a deep, meaningful Bengali book structure tailored to the requested writing tone and audience.
+2. Create a sophisticated, evocative Bengali title that fits the tone.
+3. The author name MUST be "নাজিম".
+4. Return EXACTLY ${chapterCount} Bengali chapter titles with a cohesive, useful progression.
+5. Ensure the outline can be developed as a complete, publishable Bengali manuscript.
+6. Check that the sequence is logical, chapter titles are distinct, and there are no contradictory or unsupported claims.
+7. For mathematical, scientific, historical, financial, or other factual topics, do not invent formulas, dates, statistics, sources, or numerical claims. Use only information you can state reliably; qualify uncertainty rather than guessing.
 
-    Output JSON only. All content must be in the detected language.`,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              author: { type: Type.STRING },
-              genre: { type: Type.STRING },
-              tableOfContents: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              language: { type: Type.STRING },
-            },
-            required: ["title", "author", "genre", "tableOfContents", "language"],
-          },
-        },
-      })
-    );
+Before returning, silently review the outline for language quality, spelling, logical order, repetition, factual caution, and numerical consistency. Correct any issue you find.
 
-    const text = (response.text ?? "").trim();
+Output valid JSON only. Every reader-facing string value in the JSON must be in Bengali. Set the language field to "Bengali".`;
+    const text = await generateProviderText(aiSettings, prompt, {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        author: { type: Type.STRING },
+        genre: { type: Type.STRING },
+        tableOfContents: { type: Type.ARRAY, items: { type: Type.STRING } },
+        language: { type: Type.STRING },
+      },
+      required: ["title", "author", "genre", "tableOfContents", "language"],
+    });
     if (!text) {
       res.status(502).json({ error: "Empty response received from model." });
       return;
     }
 
-    const parsed = parseModelJson(text);
-    res.json(parsed);
+    const parsed = parseModelJson<unknown>(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new HttpError(502, "The AI returned an invalid book outline. Please retry generation.");
+    }
+    const outline = parsed as Record<string, unknown>;
+    const titles = Array.isArray(outline.tableOfContents)
+      ? outline.tableOfContents
+          .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+          .map((item) => item.trim().slice(0, 300))
+      : [];
+    if (
+      typeof outline.title !== "string" || !outline.title.trim() ||
+      titles.length !== chapterCount
+    ) {
+      throw new HttpError(502, "The AI returned an incomplete book outline. Your topic is safe; please retry generation.");
+    }
+    res.json({
+      title: outline.title.trim().slice(0, 500),
+      author: typeof outline.author === "string" && outline.author.trim() ? outline.author.trim().slice(0, 200) : "Author",
+      genre: typeof outline.genre === "string" && outline.genre.trim() ? outline.genre.trim().slice(0, 120) : "General",
+      tableOfContents: titles,
+      language: "Bengali",
+    });
   } catch (error) {
     const status = extractErrorStatus(error);
     const message = extractErrorMessage(error);
@@ -246,6 +508,13 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
   }
 });
 
+function joinChapterContinuation(saved: string, continuation: string): string {
+  if (!saved) return continuation.trimStart();
+  if (!continuation) return saved;
+  const needsSpace = !/\s$/.test(saved) && !/^[\s,.;:!?)]/.test(continuation);
+  return saved + (needsSpace ? " " : "") + continuation;
+}
+
 app.post("/api/book/chapter", async (req: Request, res: Response) => {
   let headersSent = false;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -253,8 +522,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   try {
     const rawBookTitle = req.body?.bookTitle;
     const rawChapterTitle = req.body?.chapterTitle;
-    const rawLanguage = req.body?.language;
     const rawPrevSummary = req.body?.prevSummary;
+    const rawPartialContent = req.body?.partialContent;
 
     if (typeof rawBookTitle !== "string" || !rawBookTitle.trim()) {
       res.status(400).json({ error: "A valid bookTitle is required." });
@@ -267,38 +536,57 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const bookTitle = rawBookTitle.trim().slice(0, 500);
     const chapterTitle = rawChapterTitle.trim().slice(0, 500);
-    const language =
-      typeof rawLanguage === "string" && rawLanguage.trim()
-        ? rawLanguage.trim().slice(0, 100)
-        : "English";
-    const prevSummary =
-      typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
+    const prevSummary = typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
+    const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 150000) : "";
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
+    const summaryMarker = "[[AETHER_SUMMARY]]";
 
-    const prompt = `Write a professional, human-sounding literary chapter for the book "${bookTitle}".
-  Chapter Title: "${chapterTitle}"
-  Language: ${language}
+    const buildChapterPrompt = (savedContent: string) => [
+      'Write a professional, human-sounding literary chapter for the book "' + bookTitle + '".',
+      'Chapter Title: "' + chapterTitle + '"',
+      "Language: Bengali (বাংলা). This is mandatory and must never be changed.",
+      "",
+      "Editorial Brief:",
+      "- Writing Tone: " + tone + " (maintain this voice consistently throughout the chapter)",
+      "- Target Audience: " + targetAudience + " (calibrate vocabulary, pacing, and depth accordingly)",
+      customNote ? "- Additional Style Direction: " + customNote : "",
+      "",
+      "Critical Writing Rules:",
+      '- DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".',
+      "ACCURACY AND ERROR-CHECKING REQUIREMENTS (MANDATORY):",
+      "- Accuracy is more important than sounding confident. Never invent facts, quotations, citations, book references, dates, names, statistics, formulas, definitions, or sources.",
+      "- Check every factual statement and keep claims within reliable knowledge or the supplied context. If a detail cannot be verified, clearly qualify it in Bengali or omit unsupported precision instead of guessing.",
+      "- Proofread the entire chapter sentence by sentence for Bengali spelling, grammar, punctuation, word choice, readability, paragraph flow, repetition, contradictions, and consistent names, dates, units, and terminology.",
+      "- MATHEMATICAL ACCURACY: independently recompute every arithmetic operation, fraction, percentage, ratio, average, conversion, date calculation, financial example, and numerical result before writing it.",
+      "- For each equation or worked solution, verify every step; substitute the final answer back into the original equation or conditions when possible. Check signs, decimal places, fractions, units, rounding, and whether the result is plausible.",
+      "- Keep all numbers consistent between the explanation, examples, tables, and conclusion. Never silently change given values or present an estimate as an exact answer.",
+      "- For mathematical or scientific topics, define symbols and units, show enough steps for readers to audit the result, and state assumptions. If a problem is ambiguous or cannot be solved confidently, explain the limitation instead of fabricating an answer.",
+      "- Before returning the chapter, perform a separate silent accuracy review of the full draft and correct every issue you detect. Apply the same review to the continuation summary.",
+      "QUALITY CONTROL: Do not sacrifice the 1000-word minimum, Bengali fluency, or narrative continuity while correcting errors.",
+      '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
+      "- Write every sentence in natural, standard modern Bengali (প্রমিত চলিত বাংলা), using Bengali script. Do not switch to English or Banglish, even if the topic, book title, or source material is in English.",
+      "- Keep explanations, examples, quotations, headings, and the internal continuation summary in Bengali. Translate the meaning of English source material into fluent Bengali rather than copying English sentences.",
+      "- Use clear Bangladesh-appropriate Bengali vocabulary and correct spelling. Avoid archaic সাধুভাষা unless a quotation genuinely requires it.",
+      "- Show, don't just tell.",
+      "- The complete chapter must be at least 1000 words, including any previously saved part. Develop the chapter fully with meaningful detail, strong narrative progression, and no filler.",
+      "- Structure with varied paragraph lengths.",
+      "- Output only the chapter prose. Do not add a title, preface, progress note, or repeated heading.",
+      savedContent ? [
+        "",
+        "RESUME THE EXISTING PARTIAL CHAPTER:",
+        "The following text is already saved in the manuscript. Continue immediately after its final words. Do not repeat, paraphrase, rewrite, summarize, or reproduce any part of it. Continue naturally in the same voice and keep all established facts and details consistent.",
+        "<saved_chapter_so_far>",
+        savedContent,
+        "</saved_chapter_so_far>"
+      ].join("\n") : "",
+      prevSummary ? "Continuity from previous chapter: " + prevSummary : "",
+      "",
+      "After the complete Bengali chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) written in Bengali for the next chapter. The marker and summary must not appear in the chapter prose."
+    ].filter(Boolean).join("\n");
 
-  Editorial Brief:
-  - Writing Tone: ${tone} (maintain this voice consistently throughout the chapter)
-  - Target Audience: ${targetAudience} (calibrate vocabulary, pacing, and depth accordingly)
-  ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
-
-  Critical Writing Rules:
-  - DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".
-  - Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "${tone}" tone.
-  - If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).
-  - Show, don't just tell.
-  - Length: Minimum 1000 words.
-  - Structure with varied paragraph lengths.
-  
-  ${prevSummary ? `Continuity from previous events: ${prevSummary}` : ""}
-  
-  Provide JSON with 'content' (the chapter text) and 'summary' (brief internal context for the next chapter).`;
-
-    const ai = getGeminiClient();
+    const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -306,50 +594,168 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
     headersSent = true;
-    res.write(`: connected\n\n`);
+    res.write(": connected\n\n");
 
     let clientDisconnected = false;
     res.on("close", () => {
-      if (!res.writableEnded) {
-        clientDisconnected = true;
-      }
+      if (!res.writableEnded) clientDisconnected = true;
     });
 
     heartbeat = setInterval(() => {
-      if (!clientDisconnected && !res.writableEnded) {
-        res.write(`: keepalive\n\n`);
-      }
+      if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\n\n");
     }, 5000);
 
-    const stream = await withRetry(() =>
-      ai.models.generateContentStream({
-        model: MODEL_NAME,
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              content: { type: Type.STRING },
-              summary: { type: Type.STRING },
-            },
-            required: ["content", "summary"],
-          },
-        },
-      })
-    );
-
-    let fullText = "";
-    for await (const chunk of stream) {
-      if (clientDisconnected) break;
-      const chunkText = chunk.text ?? "";
-      if (chunkText) {
-        fullText += chunkText;
-        res.write(`data: ${JSON.stringify({ type: "progress", length: fullText.length })}\n\n`);
+    let resumableContent = partialContent;
+    let generatedText = "";
+    let lastProgressAt = 0;
+    let completed = false;
+    let lastModelError: unknown = null;
+    const maxTokenContinuationsPerProvider = 2;
+    const emitProgress = (content: string, provider: AIProvider, fallback = false) => {
+      if (clientDisconnected || res.writableEnded) return;
+      res.write("data: " + JSON.stringify({ type: "progress", content, length: content.length, provider, ...(fallback ? { fallback: true } : {}) }) + "\n\n");
+    };
+    for (let providerIndex = 0; providerIndex < aiSettings.providers.length; providerIndex++) {
+      const provider = aiSettings.providers[providerIndex];
+      const providerKey = aiSettings.apiKeys[provider];
+      if (!providerKey) continue;
+      let tokenContinuationCount = 0;
+      let advanceToFallback = false;
+      while (!completed && !clientDisconnected && !advanceToFallback) {
+        generatedText = "";
+        let finishReason = "";
+        try {
+          const prompt = buildChapterPrompt(resumableContent);
+          if (provider === "gemini") {
+            const stream = await withRetry(() => getGeminiClient(providerKey).models.generateContentStream({
+              model: PROVIDER_MODELS.gemini, contents: prompt,
+              config: { maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } },
+            }), 1);
+            for await (const chunk of stream) {
+              if (clientDisconnected) break;
+              const reason = chunk.candidates?.[0]?.finishReason;
+              if (reason) finishReason = String(reason);
+              const chunkText = chunk.text ?? "";
+              if (!chunkText) continue;
+              generatedText += chunkText;
+              const marker = generatedText.indexOf(summaryMarker);
+              const prose = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+              if (Date.now() - lastProgressAt >= 350) {
+                emitProgress(joinChapterContinuation(resumableContent, prose), provider);
+                lastProgressAt = Date.now();
+              }
+            }
+          } else {
+            const isDeepSeek = provider === "deepseek";
+            const endpoint = isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/responses";
+            const payload = isDeepSeek ? {
+              model: PROVIDER_MODELS.deepseek, messages: [{ role: "user", content: prompt }],
+              thinking: { type: "enabled" }, reasoning_effort: "high", max_tokens: 393216, stream: true,
+            } : {
+              model: PROVIDER_MODELS.openai, input: prompt,
+              reasoning: { effort: "high" }, max_output_tokens: 128000, stream: true,
+            };
+            const upstream = await fetch(endpoint, {
+              method: "POST", headers: { Authorization: "Bearer " + providerKey, "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            if (!upstream.ok) {
+              const errorData = await readProviderResponse(upstream);
+              throw getProviderError(upstream.status, getProviderMessage(errorData));
+            }
+            if (!upstream.body) throw new HttpError(502, provider + " did not return a stream.");
+            const reader = upstream.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let doneSignal = false;
+            const consumeLine = (line: string) => {
+              const current = line.trim();
+              if (!current.startsWith("data:")) return;
+              const data = current.slice(5).trim();
+              if (data === "[DONE]") { doneSignal = true; return; }
+              if (!data) return;
+              let event: unknown;
+              try { event = JSON.parse(data) as unknown; } catch { return; }
+              if (typeof event !== "object" || event === null) return;
+              const eventObject = event as Record<string, unknown>;
+              let chunkText = "";
+              if (provider === "openai") {
+                if (eventObject.type === "response.output_text.delta" && typeof eventObject.delta === "string") {
+                  chunkText = eventObject.delta;
+                } else if (eventObject.type === "response.incomplete") {
+                  const responseObject = eventObject.response as Record<string, unknown> | undefined;
+                  const details = responseObject?.incomplete_details as Record<string, unknown> | undefined;
+                  if (details?.reason === "max_output_tokens") finishReason = "length";
+                } else if (eventObject.type === "response.failed" || eventObject.type === "error") {
+                  const responseObject = eventObject.response as Record<string, unknown> | undefined;
+                  const providerError = (responseObject?.error ?? eventObject.error) as Record<string, unknown> | undefined;
+                  const status = typeof providerError?.status === "number" ? providerError.status : 502;
+                  const message = typeof providerError?.message === "string" ? providerError.message : "OpenAI response stream failed.";
+                  throw getProviderError(status, message);
+                }
+              } else {
+                const choices = eventObject.choices;
+                if (!Array.isArray(choices) || !choices.length) return;
+                const choice = choices[0] as Record<string, unknown>;
+                if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+                const delta = choice.delta as Record<string, unknown> | undefined;
+                chunkText = typeof delta?.content === "string" ? delta.content : "";
+              }
+              if (!chunkText) return;
+              generatedText += chunkText;
+              const marker = generatedText.indexOf(summaryMarker);
+              const prose = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+              if (Date.now() - lastProgressAt >= 350) {
+                emitProgress(joinChapterContinuation(resumableContent, prose), provider);
+                lastProgressAt = Date.now();
+              }
+            };
+            try {
+              while (!doneSignal && !clientDisconnected) {
+                const item = await reader.read();
+                if (item.done) break;
+                buffer += decoder.decode(item.value, { stream: true });
+                const lines = buffer.split(/\r?\n/);
+                buffer = lines.pop() ?? "";
+                for (const line of lines) consumeLine(line);
+              }
+              if (buffer.trim()) consumeLine(buffer);
+            } finally { reader.releaseLock(); }
+          }
+          if (clientDisconnected) break;
+          const markerIndex = generatedText.indexOf(summaryMarker);
+          if (["MAX_TOKENS", "length"].includes(finishReason) && markerIndex < 0) {
+            const partialOutput = generatedText.trim();
+            if (!partialOutput) throw new HttpError(502, provider + " stopped at its output limit without chapter text.");
+            resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+            if (resumableContent.length > 150000) throw new HttpError(502, "This chapter reached the safe resume size limit. Its saved text is preserved.");
+            emitProgress(resumableContent, provider);
+            lastProgressAt = Date.now();
+            if (tokenContinuationCount < maxTokenContinuationsPerProvider) { tokenContinuationCount += 1; continue; }
+            if (providerIndex < aiSettings.providers.length - 1) {
+              console.warn(provider + " reached its output limit repeatedly; switching to " + aiSettings.providers[providerIndex + 1] + ".");
+              advanceToFallback = true;
+              break;
+            }
+            throw new HttpError(502, "The chapter reached the model output limit repeatedly. Its latest text is saved; choose Continue Writing to resume safely.");
+          }
+          completed = true;
+          break;
+        } catch (providerError) {
+          lastModelError = providerError;
+          if (!isProviderFallbackError(providerError) || providerIndex === aiSettings.providers.length - 1) throw providerError;
+          const marker = generatedText.indexOf(summaryMarker);
+          const partialOutput = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+          resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+          const nextProvider = aiSettings.providers[providerIndex + 1];
+          console.warn(provider + " failed while streaming; continuing saved text with " + nextProvider + ".");
+          emitProgress(resumableContent, nextProvider, true);
+          advanceToFallback = true;
+        }
       }
+      if (completed || clientDisconnected) break;
+      if (!advanceToFallback) break;
     }
-
     if (heartbeat) {
       clearInterval(heartbeat);
       heartbeat = null;
@@ -360,15 +766,23 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       return;
     }
 
-    const trimmed = fullText.trim();
-    if (!trimmed) {
-      res.write(`data: ${JSON.stringify({ type: "error", error: "Empty response received from model." })}\n\n`);
+    if (!completed) {
+      throw lastModelError ?? new HttpError(503, "All configured AI providers are temporarily unavailable. Your chapter progress is saved.");
+    }
+
+    const markerIndex = generatedText.indexOf(summaryMarker);
+    const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+    const summary = markerIndex >= 0 ? generatedText.slice(markerIndex + summaryMarker.length).trim() : "";
+    const content = joinChapterContinuation(resumableContent, generatedChapterText).trim();
+
+    if (!content) {
+      res.write("data: " + JSON.stringify({ type: "error", error: "Empty response received from model." }) + "\n\n");
       res.end();
       return;
     }
 
-    const parsed = parseModelJson<{ content: string; summary: string }>(trimmed);
-    res.write(`data: ${JSON.stringify({ type: "result", data: parsed })}\n\n`);
+    const safeSummary = summary || content.slice(-1600);
+    res.write("data: " + JSON.stringify({ type: "result", data: { content, summary: safeSummary } }) + "\n\n");
     res.end();
   } catch (error) {
     if (heartbeat) {
@@ -380,7 +794,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     console.error("Error generating chapter content:", message);
     if (headersSent) {
       if (!res.writableEnded) {
-        res.write(`data: ${JSON.stringify({ type: "error", error: message })}\n\n`);
+        res.write("data: " + JSON.stringify({ type: "error", error: message }) + "\n\n");
         res.end();
       }
     } else {
@@ -388,7 +802,6 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     }
   }
 });
-
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;
   const isProduction = process.env.NODE_ENV === "production";
@@ -401,14 +814,27 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, "dist");
+    const distDir = process.env.AETHERSCRIBE_DIST_DIR || path.resolve(__dirname, "dist");
     app.use(express.static(distDir));
     app.use((_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, "index.html"));
     });
   }
 
-  app.listen(port, "0.0.0.0", () => {
+  // Return JSON errors for malformed API requests instead of Express' HTML error page.
+  app.use((error: unknown, _req: Request, res: Response, next: (error?: unknown) => void) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const status = error instanceof SyntaxError ? 400 : extractErrorStatus(error);
+    const message = error instanceof SyntaxError
+      ? "The request body contains invalid JSON."
+      : extractErrorMessage(error);
+    res.status(status).json({ error: message });
+  });
+
+  app.listen(port, process.env.HOST || "0.0.0.0", () => {
     console.log(`AetherScribe server listening on http://0.0.0.0:${port}`);
   });
 }

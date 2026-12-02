@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: aetherscribe-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: http://127.0.0.1:4179,http://localhost:4179

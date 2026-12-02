@@ -4,8 +4,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AetherScribe - Professional AI Book Author</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="theme-color" content="#18181b">
+  <meta name="description" content="A professional AI-powered book writing and publishing studio.">
+  <link rel="icon" type="image/svg+xml" href="/aetherscribe-icon.svg">
+  <title>AetherScribe — Professional AI Book Writing Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
@@ -28,9 +30,11 @@
     /* Optimized Print Styles for Professional Book Feel */
     @media print {
       @page {
-        margin: 2.54cm; /* 1 inch margins for classic manuscript look */
         size: A4;
+        margin: 2.4cm 2.2cm 2.5cm 2.6cm;
       }
+      @page :left { margin-left: 2.8cm; margin-right: 2.1cm; }
+      @page :right { margin-left: 2.1cm; margin-right: 2.8cm; }
       html, body {
         background: white !important;
         color: black !important;
@@ -68,12 +72,34 @@
       .chapter-body {
         orphans: 4;
         widows: 4;
-        line-height: 1.8;
+        line-height: 1.75;
         text-align: justify;
+      }
+      .manuscript-editor {
+        display: block;
+        width: 100%;
+        min-height: 24cm;
+        padding: 0 !important;
+        border: 0 !important;
+        outline: 0 !important;
+        resize: none !important;
+        overflow: visible !important;
+        background: transparent !important;
+        color: #171717 !important;
+        font-family: 'Libre Baskerville', Georgia, serif !important;
+        font-size: 11pt !important;
+        line-height: 1.85 !important;
+        text-align: justify !important;
+        white-space: pre-wrap !important;
       }
       .chapter-title-container {
         break-after: avoid;
         page-break-after: avoid;
+        text-align: center;
+      }
+      .chapter-title-container h2 {
+        font-size: 22pt !important;
+        line-height: 1.25 !important;
       }
       section {
         break-inside: auto;
@@ -103,16 +129,7 @@
       }
     }
   </style>
-<script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@^19.2.4",
-    "react/": "https://esm.sh/react@^19.2.4/",
-    "react-dom": "https://esm.sh/react-dom@^19.2.4",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/"
-  }
-}
-</script>
+
 <link rel="stylesheet" href="/index.css">
 </head>
 <body>

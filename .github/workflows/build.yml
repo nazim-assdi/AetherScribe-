@@ -1,0 +1,43 @@
+name: Build AetherScribe
+
+on:
+  push:
+    branches: [main, feature/pro-studio-foundation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Type-check
+        run: npm run lint
+      - name: Build web and desktop installer
+        run: npm run build:desktop
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherScribe-Windows-x64
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload web build bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherScribe-Web-Build
+          path: |
+            dist/**
+            server.ts
+            package.json
+          if-no-files-found: error
+          retention-days: 14
