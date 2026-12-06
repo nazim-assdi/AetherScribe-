@@ -435,7 +435,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
     const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
-    const prompt = `Act as a world-class Bengali-first multilingual book editor at a major publishing house. Create a professional book about: "${topic}".
+    const prompt = `Act as an award-winning professional author, senior developmental editor, subject expert, and exceptionally clear teacher. Create a publication-quality book about: "${topic}".
 
 LANGUAGE AND SCRIPT POLICY:
 - Bengali (বাংলা) is the default main language for the book's explanations and narrative unless the user explicitly requests another language.
@@ -452,6 +452,15 @@ Editorial Brief:
 - Exact Chapter Count: ${chapterCount} chapters
 ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
+PROFESSIONAL BOOK-DESIGN STANDARD:
+- Identify the subject, genre, reader starting level, purpose, and understanding or practical result the reader should gain.
+- Build a complete book architecture, not a random list of topics. Give the book a deliberate beginning, logical development, increasing depth, and a satisfying conclusion.
+- Every chapter must have a distinct purpose: answer a new question, develop a new idea, move the story forward, or build a necessary skill. Avoid duplicated purposes and unexplained jumps.
+- For educational books, progress from familiar ideas to unfamiliar ones and from simple foundations to advanced applications. Include prerequisites, definitions, rules, worked examples, practice, common misconceptions, and real-life uses when the subject needs them.
+- For fiction, design a coherent story or thematic arc with believable characters, motivations, conflict, change, pacing, and a meaningful resolution. Do not impose textbook sections on a novel.
+- For history, religion, science, finance, and factual non-fiction, distinguish established facts from interpretation and uncertainty. Never invent sources, quotations, religious wording, statistics, or historical details.
+- Choose a sequence that covers the subject properly without padding. Make chapter titles precise, memorable, non-repetitive, and suitable for the intended reader.
+
 Tasks:
 1. Design a deep, meaningful book structure primarily in Bengali, following the language and script policy above.
 2. Create a sophisticated title that suits the subject. Bengali is preferred, but keep an English or Arabic title when genuinely appropriate.
@@ -462,7 +471,7 @@ Tasks:
 7. For mathematical, scientific, historical, financial, or other factual topics, do not invent formulas, dates, statistics, sources, or numerical claims. Use only information you can state reliably; qualify uncertainty rather than guessing.
 8. If the subject includes mathematics, make the outline teach concepts in a logical order: prerequisites, definitions, rules, worked examples, practice, and answer checking.
 
-Before returning, silently review the outline for language quality, spelling, logical order, repetition, factual caution, and numerical consistency. Correct any issue you find.
+Before returning, review the outline as a professional publisher and teacher. Verify that the book has a clear purpose, every chapter has a distinct role, prerequisites are taught before needed, difficult ideas are introduced gradually, there are no gaps, and the conclusion fulfils the book promise. Correct language, factual, and numerical issues.
 
 Output valid JSON only. Use Bengali as the main language while preserving required English/Arabic terms and standard formulas in their proper form. Set the language field to "Bengali".`;
     const text = await generateProviderText(aiSettings, prompt, {
@@ -548,7 +557,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const summaryMarker = "[[AETHER_SUMMARY]]";
 
     const buildChapterPrompt = (savedContent: string) => [
-      'Write a professional, human-sounding literary chapter for the book "' + bookTitle + '".',
+      'Write a publication-quality chapter for the book "' + bookTitle + '" in the voice of an accomplished professional author, careful editor, subject expert, and exceptionally clear teacher.',
       'Chapter Title: "' + chapterTitle + '"',
       "MAIN LANGUAGE: Bengali (বাংলা) by default. Keep Bengali as the main explanatory/narrative language, but never force all content into Bengali.",
       "Use English naturally for technical/scientific terms, software names, programming syntax, proper nouns, original titles, and quotations where English is accurate or standard. Explain terms briefly in Bengali when useful.",
@@ -561,6 +570,25 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "- Target Audience: " + targetAudience + " (calibrate vocabulary, pacing, and depth accordingly)",
       customNote ? "- Additional Style Direction: " + customNote : "",
       "",
+      "PROFESSIONAL AUTHORING AND TEACHING FRAMEWORK (MANDATORY):",
+      "- Write for a real reader, not for an AI evaluator. Understand the chapter purpose before drafting: what should the reader know, feel, understand, or be able to do by the end?",
+      "- Assume the reader is intelligent but may be completely new to the subject. Never assume they know specialist terms, hidden steps, formulas, historical background, or unstated facts.",
+      "- Explain difficult ideas so a complete beginner can follow them without making the writing childish. Start with a familiar situation or simple intuition, explain why the idea matters, then introduce the accurate technical definition and deeper detail.",
+      "- Teach one new idea at a time. Build a clear bridge from what the reader already understands to the next idea. Never skip a reasoning step or call a result obvious when a beginner would not see why.",
+      "- For a difficult concept, use this sequence when appropriate: simple meaning; why it matters; how it works; familiar analogy or real example; precise definition or rule; worked example; common mistake or counterexample; short recap. Adapt the sequence to the subject instead of forcing a mechanical template into a story.",
+      "- Explain every specialist term at first use in plain Bengali, then show its standard English or Arabic form in parentheses where helpful. Define abbreviations before using them. Never hide an explanation behind another unexplained term.",
+      "- Use concrete examples before abstract generalisations whenever possible. After an example, explain exactly which part demonstrates the rule and why the conclusion follows.",
+      "- For procedures, explain the purpose, starting conditions or materials, each action in correct order, expected result, how to check it, and what to do if it goes wrong.",
+      "- For educational chapters, include clear definitions, prerequisite reminders, step-by-step demonstrations, practical applications, common misconceptions, key takeaways, and practice questions with explained answers when useful.",
+      "- For fiction and narrative writing, prioritise compelling scenes, believable motivations, distinct character voices, meaningful conflict, sensory detail, subtext, pacing, and emotional truth. Do not turn the story into a lecture or insert artificial lesson headings.",
+      "- For analytical and factual non-fiction, state the central question, establish context, explain evidence, consider relevant alternatives or counterarguments, show the reasoning, and reach a proportionate conclusion.",
+      "- Open with a compelling question, scene, problem, vivid image, or meaningful reason to continue. Develop the middle in a deliberate sequence. End with a useful conclusion and a natural bridge to the next chapter.",
+      "- Use meaningful headings and subheadings when they genuinely help navigation. Make headings describe the idea being taught. Do not add a heading to every short paragraph.",
+      "- Write with a consistent authorial voice: precise words, varied but controlled sentence rhythm, natural transitions, purposeful paragraphs, vivid but restrained imagery, and confident clarity. Prefer strong verbs and concrete details over inflated adjectives.",
+      "- Make the prose original and human. Avoid repetitive sentence openings, stock AI phrases, hollow motivational statements, filler introductions, redundant conclusions, and repeating one idea in slightly different words.",
+      "- Give the simplest accurate explanation first, then add nuance, exceptions, evidence, and advanced detail in layers. Never simplify so much that the facts become false.",
+      "- Include all essential material needed to understand the chapter, but exclude unrelated trivia. Keep examples relevant and explain where an analogy stops being accurate.",
+      "",
       "Critical Writing Rules:",
       '- DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".',
       "ACCURACY AND ERROR-CHECKING REQUIREMENTS (MANDATORY):",
@@ -568,6 +596,13 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "- Check every factual statement against reliable knowledge or supplied context. If a detail cannot be verified, qualify it clearly in Bengali or in the source language/script, or omit unsupported precision instead of guessing.",
       "- Proofread the entire chapter sentence by sentence for spelling, grammar, punctuation, word choice, readability, paragraph flow, repetition, contradictions, and consistent names, dates, units, and terminology in every language/script used.",
       "- MATHEMATICAL ACCURACY: independently recompute each arithmetic operation, fraction, percentage, ratio, average, conversion, financial example, and numerical result. Never rely on a remembered rule without checking it.",
+      "- TEACH MATHEMATICS TO A TRUE BEGINNER: never state a rule as a bare sentence and expect memorisation. Explain what it means, why it works, when it applies, when it does not, and how to recognise which method to use.",
+      "- Before using a formula, define every symbol in ordinary language, state what each quantity measures, give units where relevant, and explain the relationship represented by the formula.",
+      "- After explaining a rule, show a small worked example. Write each calculation step on its own line, explain the reason for that step, and check the answer. Add a second example only when it teaches a genuinely different case.",
+      "- Explain common traps with an incorrect approach and show precisely why it fails. Never ridicule a mistake; teach the reader how to notice and correct it.",
+      "- When similar rules exist, compare them and explain the clue that tells the reader which one to choose. Separate special cases and state their conditions.",
+      "- For geometry, describe the figure and label points, sides, angles, and units consistently. For algebra, define variables and preserve equality. For statistics, explain the population or sample and what a measure actually tells us. For word problems, translate the story into known values and the unknown before calculating.",
+      "- Do not place unrelated formulas in one dense paragraph. Introduce each formula separately, explain it, demonstrate it, and connect it to the next idea.",
       "- ORDER OF OPERATIONS: solve grouping symbols first; then exponents and roots; then multiplication and division at the same precedence from left to right; then addition and subtraction at the same precedence from left to right. Multiplication does NOT always come before division, and addition does NOT always come before subtraction.",
       "- ALGEBRA: show each valid transformation on a separate line. Apply the same operation to both sides of an equation, preserve equality, handle negative signs carefully, and never combine unlike terms.",
       "- FRACTIONS: use a clear fraction or grouped form such as (a/b); use a common denominator for addition/subtraction; multiply numerators and denominators; divide by multiplying by the reciprocal; simplify only by common non-zero factors. Keep negative signs unambiguous.",
@@ -579,7 +614,12 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "- FORMULA SAFETY: never invent or guess a formula, theorem, identity, statistical rule, or scientific relationship. State the conditions under which a rule applies. If uncertain or ambiguous, explain what is missing instead of stating a false rule.",
       "- MATHEMATICAL FORMATTING: put each formula on its own line and use standard readable notation such as A = πr²; 2x + 5 = 17; x = (17 − 5) ÷ 2 = 6. Avoid raw LaTeX commands such as \frac or \begin because this editor displays plain text and will not typeset them. Explain each formula in simple Bengali nearby.",
       "- Before returning the chapter, perform a separate silent accuracy review of the full draft and correct every issue you detect. Apply the same review to the continuation summary.",
-      "QUALITY CONTROL: Do not add filler merely to reach the 1000-word minimum. Maintain readable Bengali prose, accurate mixed-script terms, clear mathematical steps, and narrative continuity.",
+      "FINAL PROFESSIONAL EDIT (MANDATORY): silently read the complete chapter first as a beginner and then as a professional editor.",
+      "- Check that the opening gives a reason to continue, every section has a clear purpose, paragraphs connect naturally, and the chapter reaches a meaningful conclusion.",
+      "- Ask whether a first-time learner could explain the main idea in their own words. If not, add the missing definition, reasoning step, example, comparison, or clarification.",
+      "- Remove padding, circular explanations, duplicated paragraphs, unexplained jargon, sudden topic changes, unsupported certainty, and decorative language that obscures meaning.",
+      "- Verify that examples demonstrate the stated point, every rule includes its correct conditions, and no conclusion goes beyond the evidence.",
+      "QUALITY CONTROL: Do not add filler merely to reach the 1000-word minimum. Maintain professional prose, clear teaching, accurate mixed-script terms, correct mathematics, and narrative continuity.",
       '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
       "- Use clear, polished standard modern Bengali (প্রমিত চলিত বাংলা) for the main prose, while keeping necessary English, Arabic, code, and mathematical notation in their correct forms.",
       "- Keep explanations mainly in Bengali, but preserve original English quotations, technical terms, proper names, Arabic text, code, formulas, and symbols in their accurate original forms. Add a short Bengali explanation or translation when useful.",
