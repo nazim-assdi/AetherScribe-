@@ -63,3 +63,19 @@ select:focus-visible {
     page-break-inside: avoid;
   }
 }
+
+
+/* Professional local mathematics typesetting and worked-solution hierarchy. */
+.math-manuscript-content { font-family: Georgia, "Noto Serif Bengali", serif; color: #26364b; font-size: 16px; line-height: 1.95; overflow-wrap: anywhere; }
+.math-manuscript-content p { margin: 0 0 1em; text-align: justify; }
+.math-manuscript-content strong { font-weight: 750; color: #1d3049; }
+.math-manuscript-content .math-equation-block { overflow-x: auto; text-align: center; margin: 1em auto; padding: .8em .9em; background: #f8fafc; border: 1px solid #e5edf3; border-radius: 10px; color: #172b4d; }
+.math-manuscript-content .math-equation-block .katex-display { margin: .2em 0; }
+.math-manuscript-content .math-step-section { margin: 1.1em 0; padding: 1em 1.15em; border: 1px solid #e1e8ef; border-left: 4px solid #6b879d; border-radius: 10px; background: #fbfcfe; break-inside: avoid; page-break-inside: avoid; }
+.math-manuscript-content .math-step-title { margin: 0 0 .65em; font-size: .88em; font-weight: 800; color: #29435d; }
+.math-manuscript-content .math-step-section--final-answer { border: 1px solid #9bc9bd; border-left: 5px solid #0f766e; background: #effaf6; padding: 1.15em 1.2em; }
+.math-manuscript-content .math-step-section--final-answer .math-step-title { color: #0f6658; }
+.math-manuscript-content .math-step-section--check { border-left-color: #b7791f; background: #fffaf0; }
+.math-manuscript-content .math-step-section--check .math-step-title { color: #8a5a13; }
+.math-manuscript-content .math-step-section > :last-child { margin-bottom: 0; }
+@media print { .math-manuscript-content .math-step-section, .math-manuscript-content .math-equation-block { break-inside: avoid; page-break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

@@ -2,6 +2,8 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter, normalizeManuscriptVisuals } from './types';
 import ManuscriptVisuals, { manuscriptVisualsToHtml } from './components/ManuscriptVisuals';
+import MathematicsContentPreview from './components/MathematicsContentPreview';
+import { manuscriptContentToHtml, manuscriptMathStyles } from './utils/manuscriptMath';
 import { AIProvider, AIProviderKeys, generateBookStructure, generateChapterContent, testAIProviderKey } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
@@ -133,6 +135,7 @@ const App: React.FC = () => {
   const [language, setLanguage] = useState(initialWorkspace.language || 'Bengali');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [currentChapterChars, setCurrentChapterChars] = useState(0);
+  const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
     const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bookConfig, setBookConfig] = useState<BookConfig>(initialWorkspace.bookConfig);
@@ -397,6 +400,7 @@ const App: React.FC = () => {
   };
 
   const handlePrint = () => {
+    setEditingChapterId(null);
     setShowPrintTip(true);
     // Give user 2 seconds to read the tip before opening print dialog
     setTimeout(() => {
@@ -417,10 +421,10 @@ const App: React.FC = () => {
 
   const downloadAsDoc = () => {
     if (!book) return;
-    const paragraphs = (value: string) => normalizeManuscriptText(value).split(/\n\s*\n/).filter(Boolean).map((part) => '<p>' + escapeHtml(part).replace(/\n/g, '<br>') + '</p>').join('');
+    const paragraphs = (value: string) => manuscriptContentToHtml(normalizeManuscriptText(value));
     const toc = book.tableOfContents.map((title, index) => '<p class="toc-item">' + (index + 1) + '. ' + escapeHtml(title) + '</p>').join('');
     const chapters = book.chapters.map((chapter, index) => '<section class="chapter"><div class="kicker">CHAPTER ' + (index + 1) + '</div><h1>' + escapeHtml(chapter.title) + '</h1><div class="ornament">◆</div><div class="prose">' + paragraphs(chapter.content) + '</div>' + manuscriptVisualsToHtml(chapter.visuals) + '</section>').join('');
-    const documentHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:2.4cm 2.2cm 2.5cm 2.6cm}body{font-family:Georgia,serif;color:#222;font-size:11pt;line-height:1.75}.cover{page-break-after:always;text-align:center;padding-top:5cm}.cover h1{font-size:30pt;line-height:1.2;margin:0 0 1.2cm}.author{font-size:14pt;letter-spacing:2px;text-transform:uppercase}.genre{margin-top:4cm;color:#777;letter-spacing:3px;text-transform:uppercase}.toc{page-break-after:always;padding-top:1cm}.toc h1{text-align:center;font-size:20pt;margin-bottom:1.2cm}.toc-item{border-bottom:1px dotted #aaa;padding:5pt 0;margin:0}.chapter{page-break-before:always}.kicker{text-align:center;color:#777;font:bold 9pt Arial;letter-spacing:4px;margin-bottom:12pt}.chapter h1{text-align:center;font-size:23pt;line-height:1.25;margin:0 0 18pt;page-break-after:avoid}.ornament{text-align:center;color:#999;margin-bottom:30pt}.prose p{text-align:justify;text-indent:1.25cm;margin:0 0 9pt;orphans:3;widows:3}</style></head><body><section class="cover"><h1>' + escapeHtml(book.title) + '</h1><p class="author">By ' + escapeHtml(book.author) + '</p><p class="genre">' + escapeHtml(book.genre) + '</p></section><section class="toc"><h1>Contents</h1>' + toc + '</section>' + chapters + '</body></html>';
+    const documentHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:2.4cm 2.2cm 2.5cm 2.6cm}body{font-family:Georgia,serif;color:#222;font-size:11pt;line-height:1.75}.cover{page-break-after:always;text-align:center;padding-top:5cm}.cover h1{font-size:30pt;line-height:1.2;margin:0 0 1.2cm}.author{font-size:14pt;letter-spacing:2px;text-transform:uppercase}.genre{margin-top:4cm;color:#777;letter-spacing:3px;text-transform:uppercase}.toc{page-break-after:always;padding-top:1cm}.toc h1{text-align:center;font-size:20pt;margin-bottom:1.2cm}.toc-item{border-bottom:1px dotted #aaa;padding:5pt 0;margin:0}.chapter{page-break-before:always}.kicker{text-align:center;color:#777;font:bold 9pt Arial;letter-spacing:4px;margin-bottom:12pt}.chapter h1{text-align:center;font-size:23pt;line-height:1.25;margin:0 0 18pt;page-break-after:avoid}.ornament{text-align:center;color:#999;margin-bottom:30pt}.prose p{text-align:justify;text-indent:1.25cm;margin:0 0 9pt;orphans:3;widows:3}' + manuscriptMathStyles + '</style></head><body><section class="cover"><h1>' + escapeHtml(book.title) + '</h1><p class="author">By ' + escapeHtml(book.author) + '</p><p class="genre">' + escapeHtml(book.genre) + '</p></section><section class="toc"><h1>Contents</h1>' + toc + '</section>' + chapters + '</body></html>';
     const blob = new Blob(['\ufeff', documentHtml], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -782,17 +786,31 @@ const App: React.FC = () => {
                              <div className="w-2 h-2 rounded-full bg-zinc-100"></div>
                           </div>
                         </div>
+                        <div className="no-print flex justify-end mb-4">
+                          <button
+                            type="button"
+                            aria-pressed={editingChapterId === chapter.id}
+                            onClick={() => setEditingChapterId((current) => current === chapter.id ? null : chapter.id)}
+                            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-600 shadow-sm transition hover:border-teal-300 hover:text-teal-700"
+                          >
+                            {editingChapterId === chapter.id ? "Preview formatted page" : "Edit source text"}
+                          </button>
+                        </div>
                         <div className="chapter-body book-font">
-                          <textarea
-                            aria-label={`Edit chapter ${idx + 1}: ${chapter.title}`}
-                            value={normalizeManuscriptText(chapter.content)}
-                            rows={Math.max(20, Math.min(80, chapter.content.split('\n').length + 2))}
-                            onChange={(event) => setBook((current) => current ? {
-                              ...current,
-                              chapters: current.chapters.map((item) => item.id === chapter.id ? { ...item, content: event.target.value } : item)
-                            } : current)}
-                            className="manuscript-editor w-full min-h-[720px] resize-y bg-transparent border-0 rounded-lg p-2 text-[17px] leading-[1.9] text-zinc-900 book-font whitespace-pre-wrap text-justify focus:outline-none focus:ring-1 focus:ring-indigo-200"
-                          />
+                          {editingChapterId === chapter.id ? (
+                            <textarea
+                              aria-label={`Edit chapter ${idx + 1}: ${chapter.title}`}
+                              value={normalizeManuscriptText(chapter.content)}
+                              rows={Math.max(20, Math.min(80, chapter.content.split('\n').length + 2))}
+                              onChange={(event) => setBook((current) => current ? {
+                                ...current,
+                                chapters: current.chapters.map((item) => item.id === chapter.id ? { ...item, content: event.target.value } : item)
+                              } : current)}
+                              className="manuscript-editor w-full min-h-[720px] resize-y bg-transparent border-0 rounded-lg p-2 text-[17px] leading-[1.9] text-zinc-900 book-font whitespace-pre-wrap text-justify focus:outline-none focus:ring-1 focus:ring-indigo-200"
+                            />
+                          ) : (
+                            <MathematicsContentPreview content={normalizeManuscriptText(chapter.content)} />
+                          )}
                         </div>
                         <ManuscriptVisuals visuals={chapter.visuals} />
                         
