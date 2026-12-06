@@ -8,7 +8,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 - Six editorial tones, audience targeting, and a custom style direction
 - Strict Free Mode: Gemini 3.5 Flash-Lite only; no paid API fallback
 - Bengali-first multilingual chapter generation with correct English, Arabic, scientific, and mathematical notation
-- Automatic chapter visuals: locally rendered SVG charts, flowcharts, timelines, comparison tables, concept diagrams, and schematic illustrations
+- Automatic chapter visuals: professionally art-directed, locally rendered SVG/HTML charts, flowcharts, timelines, comparison tables, concept maps with validated relationships, and schematic illustrations. A shared renderer keeps the live manuscript, Word-compatible DOC, and print/PDF export visually consistent.
 - Streaming chapter drafts with automatic workspace checkpoints
 - Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
 - Word-compatible DOC export and print-to-PDF

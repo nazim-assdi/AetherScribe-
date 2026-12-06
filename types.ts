@@ -26,7 +26,10 @@ export interface ManuscriptVisual {
   id: string;
   type: ManuscriptVisualType;
   title: string;
+  subtitle?: string;
   caption?: string;
+  sourceNote?: string;
+  unit?: string;
   labels?: string[];
   values?: number[];
   steps?: string[];
@@ -34,6 +37,7 @@ export interface ManuscriptVisual {
   columns?: string[];
   rows?: string[][];
   nodes?: { label: string; description?: string }[];
+  relationships?: { from: string; to: string; label?: string }[];
 }
 
 const visualText = (value: unknown, maxLength = 160): string =>
@@ -56,10 +60,15 @@ export const normalizeManuscriptVisuals = (value: unknown): ManuscriptVisual[] =
     const title = visualText(item.title, 140);
     if (!title) continue;
 
+    const subtitle = visualText(item.subtitle, 180);
+    const caption = visualText(item.caption, 300);
+    const sourceNote = visualText(item.sourceNote, 200);
     const base = {
-      id: visualText(item.id, 64) || `visual-${result.length + 1}`,
+      id: visualText(item.id, 64) || 'visual-' + (result.length + 1),
       title,
-      ...(visualText(item.caption, 300) ? { caption: visualText(item.caption, 300) } : {}),
+      ...(subtitle ? { subtitle } : {}),
+      ...(caption ? { caption } : {}),
+      ...(sourceNote ? { sourceNote } : {}),
     };
 
     if (type === 'bar' || type === 'line' || type === 'pie') {
@@ -71,7 +80,8 @@ export const normalizeManuscriptVisuals = (value: unknown): ManuscriptVisual[] =
       if (values.some((number) => !Number.isFinite(number) || Math.abs(number) > 1e12)) continue;
       if (type === 'bar' && values.some((number) => number < 0)) continue;
       if (type === 'pie' && (values.some((number) => number < 0) || values.reduce((a, b) => a + b, 0) <= 0)) continue;
-      result.push({ ...base, type, labels, values });
+      const unit = visualText(item.unit, 24);
+      result.push({ ...base, type, labels, values, ...(unit ? { unit } : {}) });
       continue;
     }
 
@@ -121,7 +131,20 @@ export const normalizeManuscriptVisuals = (value: unknown): ManuscriptVisual[] =
           })
         : [];
       if (nodes.length < 2) continue;
-      result.push({ ...base, type, nodes });
+
+      const nodeLabels = new Set(nodes.map((node) => node.label));
+      const relationships = Array.isArray(item.relationships)
+        ? item.relationships.slice(0, 10).flatMap((relationship) => {
+            if (typeof relationship !== 'object' || relationship === null || Array.isArray(relationship)) return [];
+            const row = relationship as Record<string, unknown>;
+            const from = visualText(row.from, 90);
+            const to = visualText(row.to, 90);
+            if (!from || !to || from === to || !nodeLabels.has(from) || !nodeLabels.has(to)) return [];
+            const label = visualText(row.label, 100);
+            return [{ from, to, ...(label ? { label } : {}) }];
+          })
+        : [];
+      result.push({ ...base, type, nodes, ...(relationships.length ? { relationships } : {}) });
     }
   }
 
