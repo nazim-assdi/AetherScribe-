@@ -43,3 +43,23 @@ select:focus-visible {
 ::selection {
   background: rgba(99, 102, 241, 0.35);
 }
+
+
+/* Keep automatically generated book figures together and legible in print/PDF. */
+.manuscript-visual {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.manuscript-visual svg {
+  max-width: 100%;
+  height: auto;
+}
+@media print {
+  .manuscript-visual {
+    box-shadow: none !important;
+    background: #fff !important;
+    page-break-inside: avoid;
+  }
+}

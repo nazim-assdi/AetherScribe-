@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import express from "express";
 import type { Request, Response } from "express";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
+import { normalizeManuscriptVisuals } from "./types";
 
 if (!process.env.GEMINI_API_KEY) {
   dotenv.config({ path: ".env.local" });
@@ -528,6 +529,32 @@ function joinChapterContinuation(saved: string, continuation: string): string {
   return saved + (needsSpace ? " " : "") + continuation;
 }
 
+function getVisibleChapterDraft(text: string, visualStartMarker: string, summaryMarker: string): string {
+  const positions = [text.indexOf(visualStartMarker), text.indexOf(summaryMarker)].filter((value) => value >= 0);
+  return text.slice(0, positions.length ? Math.min(...positions) : text.length).trimEnd();
+}
+
+function extractGeneratedVisuals(text: string, startMarker: string, endMarker: string): { content: string; visuals: ReturnType<typeof normalizeManuscriptVisuals> } {
+  const start = text.indexOf(startMarker);
+  if (start < 0) return { content: text.trim(), visuals: [] };
+  const end = text.indexOf(endMarker, start + startMarker.length);
+  if (end < 0) return { content: text.slice(0, start).trim(), visuals: [] };
+  const rawPayload = text.slice(start + startMarker.length, end).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  let visuals: ReturnType<typeof normalizeManuscriptVisuals> = [];
+  try {
+    const parsed = JSON.parse(rawPayload) as unknown;
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      visuals = normalizeManuscriptVisuals((parsed as Record<string, unknown>).visuals);
+    } else {
+      visuals = normalizeManuscriptVisuals(parsed);
+    }
+  } catch (error) {
+    console.warn("Could not parse generated manuscript visuals; continuing with text only.", error);
+  }
+  const content = (text.slice(0, start) + text.slice(end + endMarker.length)).trim();
+  return { content, visuals };
+}
+
 app.post("/api/book/chapter", async (req: Request, res: Response) => {
   let headersSent = false;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -555,6 +582,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
     const summaryMarker = "[[AETHER_SUMMARY]]";
+    const visualStartMarker = "[[AETHER_VISUALS]]";
+    const visualEndMarker = "[[/AETHER_VISUALS]]";
 
     const buildChapterPrompt = (savedContent: string) => [
       'Write a publication-quality chapter for the book "' + bookTitle + '" in the voice of an accomplished professional author, careful editor, subject expert, and exceptionally clear teacher.',
@@ -638,7 +667,10 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       ].join("\n") : "",
       prevSummary ? "Continuity from previous chapter: " + prevSummary : "",
       "",
-      "After the complete chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) primarily in Bengali. Preserve English technical terms, Arabic wording, mathematical symbols, names, and units in their correct forms. The marker and summary must not appear in the chapter prose."
+      "VISUAL DECISION: Add visuals only when they genuinely improve understanding. Do not decorate every page or repeat what the prose already explains. A chapter may have zero to four useful visuals. For novels, use a timeline, relationship diagram, or scene schematic only when it helps readers follow the story.",
+      "VISUAL ACCURACY: never invent chart numbers, dates, labels, statistics, sources, or relationships. Chart values must come from facts or examples already established in the chapter or supplied by the user. Clearly label hypothetical teaching data as illustrative. If no reliable numerical data exists, choose a flowchart, concept diagram, timeline, illustration, or table instead.",
+      'VISUAL OUTPUT FORMAT: after all chapter prose, write a new line with exactly ' + visualStartMarker + ', then one valid JSON object, then a new line with exactly ' + visualEndMarker + '. The JSON object shape is {"visuals":[...]}. Examples: bar, line, or pie {"type":"bar","title":"...","caption":"...","labels":["...","..."],"values":[1,2]}; flowchart {"type":"flowchart","title":"...","steps":["...","..."]}; timeline {"type":"timeline","title":"...","events":[{"date":"...","title":"...","description":"..."}]}; table {"type":"table","title":"...","columns":["...","..."],"rows":[["...","..."]]}; diagram or illustration {"type":"diagram","title":"...","nodes":[{"label":"...","description":"..."},{"label":"...","description":"..."}]}. Use only these types: bar, line, pie, flowchart, timeline, table, diagram, illustration. If no visual is useful, output {"visuals":[]}. Keep all labels and captions concise, accurate, and in the manuscript natural mixed-language style.',
+      "After the visual end marker, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) primarily in Bengali. Preserve English technical terms, Arabic wording, mathematical symbols, names, and units in their correct forms. The marker and summary must not appear in the chapter prose."
     ].filter(Boolean).join("\n");
 
     const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
@@ -693,8 +725,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
               const chunkText = chunk.text ?? "";
               if (!chunkText) continue;
               generatedText += chunkText;
-              const marker = generatedText.indexOf(summaryMarker);
-              const prose = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+              const prose = getVisibleChapterDraft(generatedText, visualStartMarker, summaryMarker);
               if (Date.now() - lastProgressAt >= 350) {
                 emitProgress(joinChapterContinuation(resumableContent, prose), provider);
                 lastProgressAt = Date.now();
@@ -758,8 +789,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
               }
               if (!chunkText) return;
               generatedText += chunkText;
-              const marker = generatedText.indexOf(summaryMarker);
-              const prose = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+              const prose = getVisibleChapterDraft(generatedText, visualStartMarker, summaryMarker);
               if (Date.now() - lastProgressAt >= 350) {
                 emitProgress(joinChapterContinuation(resumableContent, prose), provider);
                 lastProgressAt = Date.now();
@@ -780,7 +810,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           if (clientDisconnected) break;
           const markerIndex = generatedText.indexOf(summaryMarker);
           if (["MAX_TOKENS", "length"].includes(finishReason) && markerIndex < 0) {
-            const partialOutput = generatedText.trim();
+            const partialOutput = getVisibleChapterDraft(generatedText, visualStartMarker, summaryMarker).trim();
             if (!partialOutput) throw new HttpError(502, provider + " stopped at its output limit without chapter text.");
             resumableContent = joinChapterContinuation(resumableContent, partialOutput);
             if (resumableContent.length > 150000) throw new HttpError(502, "This chapter reached the safe resume size limit. Its saved text is preserved.");
@@ -800,7 +830,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           lastModelError = providerError;
           if (!isProviderFallbackError(providerError) || providerIndex === aiSettings.providers.length - 1) throw providerError;
           const marker = generatedText.indexOf(summaryMarker);
-          const partialOutput = marker >= 0 ? generatedText.slice(0, marker) : generatedText;
+          const partialOutput = getVisibleChapterDraft(generatedText, visualStartMarker, summaryMarker);
           resumableContent = joinChapterContinuation(resumableContent, partialOutput);
           const nextProvider = aiSettings.providers[providerIndex + 1];
           console.warn(provider + " failed while streaming; continuing saved text with " + nextProvider + ".");
@@ -827,8 +857,9 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const markerIndex = generatedText.indexOf(summaryMarker);
     const generatedChapterText = markerIndex >= 0 ? generatedText.slice(0, markerIndex) : generatedText;
+    const extractedVisuals = extractGeneratedVisuals(generatedChapterText, visualStartMarker, visualEndMarker);
     const summary = markerIndex >= 0 ? generatedText.slice(markerIndex + summaryMarker.length).trim() : "";
-    const content = joinChapterContinuation(resumableContent, generatedChapterText).trim();
+    const content = joinChapterContinuation(resumableContent, extractedVisuals.content).trim();
 
     if (!content) {
       res.write("data: " + JSON.stringify({ type: "error", error: "Empty response received from model." }) + "\n\n");
@@ -837,7 +868,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     }
 
     const safeSummary = summary || content.slice(-1600);
-    res.write("data: " + JSON.stringify({ type: "result", data: { content, summary: safeSummary } }) + "\n\n");
+    res.write("data: " + JSON.stringify({ type: "result", data: { content, summary: safeSummary, visuals: extractedVisuals.visuals } }) + "\n\n");
     res.end();
   } catch (error) {
     if (heartbeat) {

@@ -1,6 +1,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
+import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter, normalizeManuscriptVisuals } from './types';
+import ManuscriptVisuals, { manuscriptVisualsToHtml } from './components/ManuscriptVisuals';
 import { AIProvider, AIProviderKeys, generateBookStructure, generateChapterContent, testAIProviderKey } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
@@ -74,6 +75,7 @@ const loadWorkspace = () => {
           title: item.title.trim().slice(0, 300),
           content: item.content,
           summary: typeof item.summary === 'string' ? item.summary.slice(0, 4000) : '',
+          visuals: normalizeManuscriptVisuals(item.visuals),
         }))
         .slice(0, tableOfContents.length);
 
@@ -302,7 +304,7 @@ const App: React.FC = () => {
           }));
         } catch (checkpointError) { console.warn('Draft checkpoint unavailable:', checkpointError); }
 
-        const { content, summary } = await generateChapterContent(
+        const { content, summary, visuals } = await generateChapterContent(
           activeBook.title,
           chapterTitle,
           activeLanguage || 'Bengali',
@@ -331,7 +333,8 @@ const App: React.FC = () => {
           id: Math.random().toString(36).substr(2, 9),
           title: chapterTitle,
           content: normalizeManuscriptText(content),
-          summary
+          summary,
+          visuals: normalizeManuscriptVisuals(visuals)
         };
         completedChapters.push(newChapter);
         prevSummary = summary;
@@ -416,7 +419,7 @@ const App: React.FC = () => {
     if (!book) return;
     const paragraphs = (value: string) => normalizeManuscriptText(value).split(/\n\s*\n/).filter(Boolean).map((part) => '<p>' + escapeHtml(part).replace(/\n/g, '<br>') + '</p>').join('');
     const toc = book.tableOfContents.map((title, index) => '<p class="toc-item">' + (index + 1) + '. ' + escapeHtml(title) + '</p>').join('');
-    const chapters = book.chapters.map((chapter, index) => '<section class="chapter"><div class="kicker">CHAPTER ' + (index + 1) + '</div><h1>' + escapeHtml(chapter.title) + '</h1><div class="ornament">◆</div><div class="prose">' + paragraphs(chapter.content) + '</div></section>').join('');
+    const chapters = book.chapters.map((chapter, index) => '<section class="chapter"><div class="kicker">CHAPTER ' + (index + 1) + '</div><h1>' + escapeHtml(chapter.title) + '</h1><div class="ornament">◆</div><div class="prose">' + paragraphs(chapter.content) + '</div>' + manuscriptVisualsToHtml(chapter.visuals) + '</section>').join('');
     const documentHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:2.4cm 2.2cm 2.5cm 2.6cm}body{font-family:Georgia,serif;color:#222;font-size:11pt;line-height:1.75}.cover{page-break-after:always;text-align:center;padding-top:5cm}.cover h1{font-size:30pt;line-height:1.2;margin:0 0 1.2cm}.author{font-size:14pt;letter-spacing:2px;text-transform:uppercase}.genre{margin-top:4cm;color:#777;letter-spacing:3px;text-transform:uppercase}.toc{page-break-after:always;padding-top:1cm}.toc h1{text-align:center;font-size:20pt;margin-bottom:1.2cm}.toc-item{border-bottom:1px dotted #aaa;padding:5pt 0;margin:0}.chapter{page-break-before:always}.kicker{text-align:center;color:#777;font:bold 9pt Arial;letter-spacing:4px;margin-bottom:12pt}.chapter h1{text-align:center;font-size:23pt;line-height:1.25;margin:0 0 18pt;page-break-after:avoid}.ornament{text-align:center;color:#999;margin-bottom:30pt}.prose p{text-align:justify;text-indent:1.25cm;margin:0 0 9pt;orphans:3;widows:3}</style></head><body><section class="cover"><h1>' + escapeHtml(book.title) + '</h1><p class="author">By ' + escapeHtml(book.author) + '</p><p class="genre">' + escapeHtml(book.genre) + '</p></section><section class="toc"><h1>Contents</h1>' + toc + '</section>' + chapters + '</body></html>';
     const blob = new Blob(['\ufeff', documentHtml], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -791,6 +794,7 @@ const App: React.FC = () => {
                             className="manuscript-editor w-full min-h-[720px] resize-y bg-transparent border-0 rounded-lg p-2 text-[17px] leading-[1.9] text-zinc-900 book-font whitespace-pre-wrap text-justify focus:outline-none focus:ring-1 focus:ring-indigo-200"
                           />
                         </div>
+                        <ManuscriptVisuals visuals={chapter.visuals} />
                         
                         {/* On-screen page number for preview */}
                         <div className="no-print mt-24 pt-8 border-t border-zinc-100 text-center text-zinc-300 text-sm italic font-serif">

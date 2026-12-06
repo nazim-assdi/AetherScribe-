@@ -1,4 +1,4 @@
-import { BookConfig } from "../types";
+import { BookConfig, ManuscriptVisual, normalizeManuscriptVisuals } from "../types";
 
 // API origin. Each user supplies their own provider API keys.
 // Use the bundled local API in the Windows desktop app and local development.
@@ -34,6 +34,7 @@ export interface BookStructureResponse {
 export interface ChapterContentResponse {
   content: string;
   summary: string;
+  visuals: ManuscriptVisual[];
 }
 
 async function parseErrorResponse(response: Response): Promise<string> {
@@ -116,7 +117,12 @@ export const generateChapterContent = async (
   if (!response.ok) throw new Error(await parseErrorResponse(response));
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream") || !response.body) {
-    return (await response.json()) as ChapterContentResponse;
+    const data = await response.json() as Partial<ChapterContentResponse>;
+    return {
+      content: typeof data.content === "string" ? data.content : "",
+      summary: typeof data.summary === "string" ? data.summary : "",
+      visuals: normalizeManuscriptVisuals(data.visuals),
+    };
   }
 
   const reader = response.body.getReader();
@@ -144,7 +150,7 @@ export const generateChapterContent = async (
     const event = payload as {
       type?: string;
       content?: unknown;
-      data?: { content?: unknown; summary?: unknown };
+      data?: { content?: unknown; summary?: unknown; visuals?: unknown };
       error?: unknown;
     };
 
@@ -162,6 +168,7 @@ export const generateChapterContent = async (
       finalResult = {
         content: event.data.content,
         summary: typeof event.data.summary === 'string' ? event.data.summary : '',
+        visuals: normalizeManuscriptVisuals(event.data.visuals),
       };
     }
   };
