@@ -435,13 +435,16 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
     const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);
-    const prompt = `Act as a world-class Bengali-language book editor at a major publishing house. Create a professional book about: "${topic}".
+    const prompt = `Act as a world-class Bengali-first multilingual book editor at a major publishing house. Create a professional book about: "${topic}".
 
-MANDATORY LANGUAGE REQUIREMENT:
-- Write the entire manuscript in Bengali (বাংলা) only, regardless of the language used in the topic or instructions.
-- All book titles, chapter titles, genre labels, descriptions, and other reader-facing text MUST be written in natural Bengali script.
-- Do not write English sentences or transliterated Banglish. Use English words only when a technical or proper term has no natural Bengali equivalent, and explain it in Bengali.
-- Use standard modern Bengali (প্রমিত চলিত বাংলা), with clear, polished phrasing suitable for Bangladeshi readers.
+LANGUAGE AND SCRIPT POLICY:
+- Bengali (বাংলা) is the default main language for the book's explanations and narrative unless the user explicitly requests another language.
+- Write fluent, natural standard modern Bengali (প্রমিত চলিত বাংলা) suitable for Bangladeshi readers. Do NOT force every word, phrase, symbol, or quotation into Bengali.
+- Use English naturally for standard technical/scientific terms, software/API names, programming syntax, established concepts, proper nouns, original titles, and source quotations. Keep correct English spelling and explain a term briefly in Bengali at first use when useful.
+- When the subject genuinely requires Arabic (Quranic verses, Hadith wording, duas, Arabic vocabulary, or grammar), write the original wording in correct Arabic script and add a separate Bengali meaning/translation when relevant. Never invent Arabic quotations or religious references.
+- Write mathematics, equations, chemical notation, units, code, and scientific symbols in accepted standard notation, not Bengali phonetic spellings. Explain the meaning and steps in Bengali.
+- Preserve another language's original wording when accuracy requires it; avoid unnecessary code-switching.
+- Follow any explicit language or script instruction supplied for the particular book or section.
 
 Editorial Brief:
 - Writing Tone: ${tone}
@@ -450,17 +453,18 @@ Editorial Brief:
 ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
 Tasks:
-1. Design a deep, meaningful Bengali book structure tailored to the requested writing tone and audience.
-2. Create a sophisticated, evocative Bengali title that fits the tone.
+1. Design a deep, meaningful book structure primarily in Bengali, following the language and script policy above.
+2. Create a sophisticated title that suits the subject. Bengali is preferred, but keep an English or Arabic title when genuinely appropriate.
 3. The author name MUST be "নাজিম".
-4. Return EXACTLY ${chapterCount} Bengali chapter titles with a cohesive, useful progression.
-5. Ensure the outline can be developed as a complete, publishable Bengali manuscript.
+4. Return EXACTLY ${chapterCount} distinct chapter titles with a cohesive progression. Use standard English, Arabic, and mathematical notation in a title when the subject requires it.
+5. Ensure the outline can be developed as a complete, publishable manuscript.
 6. Check that the sequence is logical, chapter titles are distinct, and there are no contradictory or unsupported claims.
 7. For mathematical, scientific, historical, financial, or other factual topics, do not invent formulas, dates, statistics, sources, or numerical claims. Use only information you can state reliably; qualify uncertainty rather than guessing.
+8. If the subject includes mathematics, make the outline teach concepts in a logical order: prerequisites, definitions, rules, worked examples, practice, and answer checking.
 
 Before returning, silently review the outline for language quality, spelling, logical order, repetition, factual caution, and numerical consistency. Correct any issue you find.
 
-Output valid JSON only. Every reader-facing string value in the JSON must be in Bengali. Set the language field to "Bengali".`;
+Output valid JSON only. Use Bengali as the main language while preserving required English/Arabic terms and standard formulas in their proper form. Set the language field to "Bengali".`;
     const text = await generateProviderText(aiSettings, prompt, {
       type: Type.OBJECT,
       properties: {
@@ -546,7 +550,11 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const buildChapterPrompt = (savedContent: string) => [
       'Write a professional, human-sounding literary chapter for the book "' + bookTitle + '".',
       'Chapter Title: "' + chapterTitle + '"',
-      "Language: Bengali (বাংলা). This is mandatory and must never be changed.",
+      "MAIN LANGUAGE: Bengali (বাংলা) by default. Keep Bengali as the main explanatory/narrative language, but never force all content into Bengali.",
+      "Use English naturally for technical/scientific terms, software names, programming syntax, proper nouns, original titles, and quotations where English is accurate or standard. Explain terms briefly in Bengali when useful.",
+      "Use correct Arabic script for Quranic verses, Hadith wording, duas, Arabic vocabulary, or Arabic grammar when required. Add a separate Bengali meaning/translation when relevant. Never fabricate Arabic text or references.",
+      "Use standard international mathematical notation, Latin/Greek variables, scientific symbols, chemical formulae, units, and code exactly in their accepted forms. Explain them clearly in Bengali; do not transliterate equations into Bangla words.",
+      "Follow an explicit language instruction for this particular book or section if provided.",
       "",
       "Editorial Brief:",
       "- Writing Tone: " + tone + " (maintain this voice consistently throughout the chapter)",
@@ -557,18 +565,25 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       '- DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".',
       "ACCURACY AND ERROR-CHECKING REQUIREMENTS (MANDATORY):",
       "- Accuracy is more important than sounding confident. Never invent facts, quotations, citations, book references, dates, names, statistics, formulas, definitions, or sources.",
-      "- Check every factual statement and keep claims within reliable knowledge or the supplied context. If a detail cannot be verified, clearly qualify it in Bengali or omit unsupported precision instead of guessing.",
-      "- Proofread the entire chapter sentence by sentence for Bengali spelling, grammar, punctuation, word choice, readability, paragraph flow, repetition, contradictions, and consistent names, dates, units, and terminology.",
-      "- MATHEMATICAL ACCURACY: independently recompute every arithmetic operation, fraction, percentage, ratio, average, conversion, date calculation, financial example, and numerical result before writing it.",
-      "- For each equation or worked solution, verify every step; substitute the final answer back into the original equation or conditions when possible. Check signs, decimal places, fractions, units, rounding, and whether the result is plausible.",
-      "- Keep all numbers consistent between the explanation, examples, tables, and conclusion. Never silently change given values or present an estimate as an exact answer.",
-      "- For mathematical or scientific topics, define symbols and units, show enough steps for readers to audit the result, and state assumptions. If a problem is ambiguous or cannot be solved confidently, explain the limitation instead of fabricating an answer.",
+      "- Check every factual statement against reliable knowledge or supplied context. If a detail cannot be verified, qualify it clearly in Bengali or in the source language/script, or omit unsupported precision instead of guessing.",
+      "- Proofread the entire chapter sentence by sentence for spelling, grammar, punctuation, word choice, readability, paragraph flow, repetition, contradictions, and consistent names, dates, units, and terminology in every language/script used.",
+      "- MATHEMATICAL ACCURACY: independently recompute each arithmetic operation, fraction, percentage, ratio, average, conversion, financial example, and numerical result. Never rely on a remembered rule without checking it.",
+      "- ORDER OF OPERATIONS: solve grouping symbols first; then exponents and roots; then multiplication and division at the same precedence from left to right; then addition and subtraction at the same precedence from left to right. Multiplication does NOT always come before division, and addition does NOT always come before subtraction.",
+      "- ALGEBRA: show each valid transformation on a separate line. Apply the same operation to both sides of an equation, preserve equality, handle negative signs carefully, and never combine unlike terms.",
+      "- FRACTIONS: use a clear fraction or grouped form such as (a/b); use a common denominator for addition/subtraction; multiply numerators and denominators; divide by multiplying by the reciprocal; simplify only by common non-zero factors. Keep negative signs unambiguous.",
+      "- SYMBOLS: use × or · for multiplication (not the letter x when it could be confused with a variable); use ÷ or a clearly grouped fraction for division; use superscripts such as x² and roots such as √; use = for equality and ≈ for approximation. Add parentheses whenever grouping might be unclear.",
+      "- PERCENTAGES: always state the base amount. Percentage value = (rate ÷ 100) × base. Percentage change = ((new value − original value) ÷ original value) × 100%. Do not confuse percent change with percentage-point difference.",
+      "- VARIABLES AND UNITS: define every variable before using it. State assumptions and units. Convert quantities to compatible units before calculating, carry units through the calculation, and round only at the end unless the question says otherwise.",
+      "- SOLUTION LAYOUT: when teaching a worked problem, use this order where relevant: Given; Find; Rule/Formula; Substitution; calculation with one transformation per line; Final answer with unit; Check. Do not skip steps a learner needs to understand.",
+      "- VERIFICATION: substitute an equation answer into the original equation when possible. Recalculate numerical answers independently and check signs, decimal places, fractions, units, rounding, and magnitude.",
+      "- FORMULA SAFETY: never invent or guess a formula, theorem, identity, statistical rule, or scientific relationship. State the conditions under which a rule applies. If uncertain or ambiguous, explain what is missing instead of stating a false rule.",
+      "- MATHEMATICAL FORMATTING: put each formula on its own line and use standard readable notation such as A = πr²; 2x + 5 = 17; x = (17 − 5) ÷ 2 = 6. Avoid raw LaTeX commands such as \frac or \begin because this editor displays plain text and will not typeset them. Explain each formula in simple Bengali nearby.",
       "- Before returning the chapter, perform a separate silent accuracy review of the full draft and correct every issue you detect. Apply the same review to the continuation summary.",
-      "QUALITY CONTROL: Do not sacrifice the 1000-word minimum, Bengali fluency, or narrative continuity while correcting errors.",
+      "QUALITY CONTROL: Do not add filler merely to reach the 1000-word minimum. Maintain readable Bengali prose, accurate mixed-script terms, clear mathematical steps, and narrative continuity.",
       '- Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "' + tone + '" tone.',
-      "- Write every sentence in natural, standard modern Bengali (প্রমিত চলিত বাংলা), using Bengali script. Do not switch to English or Banglish, even if the topic, book title, or source material is in English.",
-      "- Keep explanations, examples, quotations, headings, and the internal continuation summary in Bengali. Translate the meaning of English source material into fluent Bengali rather than copying English sentences.",
-      "- Use clear Bangladesh-appropriate Bengali vocabulary and correct spelling. Avoid archaic সাধুভাষা unless a quotation genuinely requires it.",
+      "- Use clear, polished standard modern Bengali (প্রমিত চলিত বাংলা) for the main prose, while keeping necessary English, Arabic, code, and mathematical notation in their correct forms.",
+      "- Keep explanations mainly in Bengali, but preserve original English quotations, technical terms, proper names, Arabic text, code, formulas, and symbols in their accurate original forms. Add a short Bengali explanation or translation when useful.",
+      "- Use clear Bangladesh-appropriate Bengali vocabulary and correct spelling for the main prose; preserve necessary English, Arabic, and mathematical forms accurately.",
       "- Show, don't just tell.",
       "- The complete chapter must be at least 1000 words, including any previously saved part. Develop the chapter fully with meaningful detail, strong narrative progression, and no filler.",
       "- Structure with varied paragraph lengths.",
@@ -583,7 +598,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       ].join("\n") : "",
       prevSummary ? "Continuity from previous chapter: " + prevSummary : "",
       "",
-      "After the complete Bengali chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) written in Bengali for the next chapter. The marker and summary must not appear in the chapter prose."
+      "After the complete chapter prose, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) primarily in Bengali. Preserve English technical terms, Arabic wording, mathematical symbols, names, and units in their correct forms. The marker and summary must not appear in the chapter prose."
     ].filter(Boolean).join("\n");
 
     const aiSettings = resolveAISettings(req.body?.apiKeys, req.body?.apiKey);

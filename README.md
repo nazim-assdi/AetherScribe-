@@ -7,7 +7,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 - AI-generated book outlines with 3–12 chapters
 - Six editorial tones, audience targeting, and a custom style direction
 - Strict Free Mode: Gemini 3.5 Flash-Lite only; no paid API fallback
-- High-quality Bengali chapter generation with chapter-to-chapter summaries
+- Bengali-first multilingual chapter generation with correct English, Arabic, scientific, and mathematical notation
 - Streaming chapter drafts with automatic workspace checkpoints
 - Continue Writing after a quota, network, output-limit, or temporary model-capacity interruption
 - Word-compatible DOC export and print-to-PDF
@@ -16,7 +16,7 @@ AetherScribe is an AI-assisted book writing workspace for planning a manuscript,
 
 ## AI models
 
-The local Windows and development server run in strict Free Mode with Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) only. Gemini 3.5 Flash-Lite explicitly uses `ThinkingLevel.HIGH` for both book-outline and streaming chapter generation. Book prompts require a silent proofreading and factual-consistency review, with independent recomputation and step verification for mathematics, equations, units, percentages, conversions, and numerical examples. AI review improves reliability but cannot guarantee that every factual or mathematical error will be detected. The Author Console displays HIGH Thinking. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
+The local Windows and development server run in strict Free Mode with Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) only. Gemini 3.5 Flash-Lite explicitly uses `ThinkingLevel.HIGH` for both book-outline and streaming chapter generation. Bengali is the default prose language, not an exclusive script: prompts preserve necessary English technical terms and quotations, Arabic source wording, and standard mathematical/scientific notation. Math prompts explicitly explain operation precedence (multiplication/division and addition/subtraction are same-precedence pairs evaluated left-to-right), show equation transformations step by step, define variables and units, verify answers by substitution, and use readable Unicode/plain-text formula lines instead of unrendered raw LaTeX. AI review improves reliability but cannot guarantee that every factual or mathematical error will be detected. The Author Console displays HIGH Thinking. DeepSeek and OpenAI API calls are disabled because those APIs are usage-billed, not permanent free API tiers. The app never falls back to a paid provider. Create the Gemini API key in a Google AI Studio project without a billing account to ensure the free quota cannot roll into paid usage. When the free quota or rate limit is reached, generation stops and the manuscript stays saved. Google's free-tier API data may be used to improve Google products; do not send confidential manuscripts through the free tier.
 
 ## DeepSeek Chat app
 
