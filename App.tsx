@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter, normalizeManuscriptVisuals } from './types';
+import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter, normalizeManuscriptVisuals, stripInternalManuscriptArtifacts } from './types';
 import ManuscriptVisuals, { manuscriptVisualsToHtml } from './components/ManuscriptVisuals';
 import MathematicsContentPreview from './components/MathematicsContentPreview';
 import { manuscriptContentToHtml, manuscriptMathStyles } from './utils/manuscriptMath';
@@ -75,7 +75,7 @@ const loadWorkspace = () => {
         .map((item, index): Chapter => ({
           id: typeof item.id === 'string' && item.id ? item.id : `restored-${index + 1}`,
           title: item.title.trim().slice(0, 300),
-          content: item.content,
+          content: stripInternalManuscriptArtifacts(item.content),
           summary: typeof item.summary === 'string' ? item.summary.slice(0, 4000) : '',
           visuals: normalizeManuscriptVisuals(item.visuals),
         }))
@@ -109,7 +109,7 @@ const loadWorkspace = () => {
         ? {
             index: candidateDraft.index as number,
             title: candidateDraft.title as string,
-            content: candidateDraft.content.slice(0, 150000),
+            content: stripInternalManuscriptArtifacts(candidateDraft.content).slice(0, 150000),
           }
         : null;
 
@@ -294,7 +294,7 @@ const App: React.FC = () => {
         setCurrentGeneratingChapter(chapterTitle);
         const savedDraft = partialChapterRef.current;
         const resumeText = savedDraft && savedDraft.index === index && savedDraft.title === chapterTitle
-          ? savedDraft.content
+          ? stripInternalManuscriptArtifacts(savedDraft.content)
           : "";
         const initialDraft: PartialChapterDraft = { index, title: chapterTitle, content: resumeText };
         partialChapterRef.current = initialDraft;
@@ -315,10 +315,11 @@ const App: React.FC = () => {
           activeConfig,
           controller.signal,
           (currentContent) => {
-            const draft: PartialChapterDraft = { index, title: chapterTitle, content: currentContent };
+            const safeContent = stripInternalManuscriptArtifacts(currentContent);
+            const draft: PartialChapterDraft = { index, title: chapterTitle, content: safeContent };
             partialChapterRef.current = draft;
             setPartialChapter(draft);
-            setCurrentChapterChars(currentContent.length);
+            setCurrentChapterChars(safeContent.length);
             // Persist live chapter text so quota/network interruptions can resume inside this chapter.
             try {
               localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
@@ -335,7 +336,7 @@ const App: React.FC = () => {
         const newChapter: Chapter = {
           id: Math.random().toString(36).substr(2, 9),
           title: chapterTitle,
-          content: normalizeManuscriptText(content),
+          content: normalizeManuscriptText(stripInternalManuscriptArtifacts(content)),
           summary,
           visuals: normalizeManuscriptVisuals(visuals)
         };

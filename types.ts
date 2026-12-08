@@ -177,3 +177,11 @@ export enum GenerationState {
   STOPPED = 'STOPPED',
   ERROR = 'ERROR'
 }
+
+/** Remove private generation metadata from chapter text, including malformed visual markers. */
+export const stripInternalManuscriptArtifacts = (value: string): string => {
+  const text = typeof value === 'string' ? value : '';
+  const markers = ['[[AETHER_VISUALS]]', '[[/AETHER_VISUALS]]', '[[AETHER_SUMMARY]]'];
+  const positions = markers.map((marker) => text.indexOf(marker)).filter((index) => index >= 0);
+  return (positions.length ? text.slice(0, Math.min(...positions)) : text).trimEnd();
+};

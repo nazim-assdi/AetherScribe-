@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 import express from "express";
 import type { Request, Response } from "express";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
-import { normalizeManuscriptVisuals } from "./types";
+import { normalizeManuscriptVisuals, stripInternalManuscriptArtifacts } from "./types";
 
 if (!process.env.GEMINI_API_KEY) {
   dotenv.config({ path: ".env.local" });
@@ -254,7 +254,7 @@ function extractErrorMessage(error: unknown): string {
   const status = extractErrorStatus(error);
   if (status === 402 && isDailyQuotaError(error)) return "An AI provider has insufficient account balance or quota. AetherScribe tried the configured fallback providers where possible. " + raw;
   if (status === 429 || isDailyQuotaError(error)) return "An AI provider reached its usage quota or rate limit. AetherScribe tried the configured fallback providers where possible. " + raw;
-  if (status === 503 || status === 502 || status === 504 || isModelOverloaded(error)) return "The configured AI provider service is temporarily unavailable. AetherScribe tried the next configured provider where possible. Your saved writing progress is safe; choose Continue Writing to retry. " + raw;
+  if (status === 503 || status === 502 || status === 504 || isModelOverloaded(error)) return "Gemini temporarily returned an unavailable/busy response. AetherScribe automatically retried the interrupted stream where possible. Your saved chapter draft is safe; choose Continue Writing to resume from the last checkpoint. " + raw;
   if (status === 401 || status === 403 || /invalid api key|incorrect api key|authentication_error|unauthorized/i.test(raw)) return "An AI provider rejected its API key. Check that provider's key in AetherScribe Settings. " + raw;
   return raw || "An unexpected error occurred while communicating with the AI provider.";
 }
@@ -529,30 +529,78 @@ function joinChapterContinuation(saved: string, continuation: string): string {
   return saved + (needsSpace ? " " : "") + continuation;
 }
 
-function getVisibleChapterDraft(text: string, visualStartMarker: string, summaryMarker: string): string {
-  const positions = [text.indexOf(visualStartMarker), text.indexOf(summaryMarker)].filter((value) => value >= 0);
-  return text.slice(0, positions.length ? Math.min(...positions) : text.length).trimEnd();
+function getVisibleChapterDraft(text: string, _visualStartMarker: string, _summaryMarker: string): string {
+  return stripInternalManuscriptArtifacts(text);
+}
+
+function parseFirstBalancedJson(value: string): unknown | null {
+  const startObject = value.indexOf("{");
+  const startArray = value.indexOf("[");
+  const starts = [startObject, startArray].filter((item) => item >= 0);
+  if (!starts.length) return null;
+  const start = Math.min(...starts);
+
+  for (let candidate = start; candidate < value.length; candidate++) {
+    if (value[candidate] !== "{" && value[candidate] !== "[") continue;
+    const stack: string[] = [];
+    let inString = false;
+    let escaped = false;
+    for (let index = candidate; index < value.length; index++) {
+      const char = value[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') { inString = true; continue; }
+      if (char === "{" || char === "[") stack.push(char);
+      else if (char === "}" || char === "]") {
+        const expected = char === "}" ? "{" : "[";
+        if (stack.pop() !== expected) break;
+        if (!stack.length) {
+          try { return JSON.parse(value.slice(candidate, index + 1)) as unknown; }
+          catch { break; }
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function extractGeneratedVisuals(text: string, startMarker: string, endMarker: string): { content: string; visuals: ReturnType<typeof normalizeManuscriptVisuals> } {
+  const summaryIndex = text.indexOf("[[AETHER_SUMMARY]]");
   const start = text.indexOf(startMarker);
-  if (start < 0) return { content: text.trim(), visuals: [] };
-  const end = text.indexOf(endMarker, start + startMarker.length);
-  if (end < 0) return { content: text.slice(0, start).trim(), visuals: [] };
-  const rawPayload = text.slice(start + startMarker.length, end).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  let payload = "";
+
+  if (start >= 0) {
+    const payloadStart = start + startMarker.length;
+    const end = text.indexOf(endMarker, payloadStart);
+    const limit = summaryIndex >= payloadStart ? summaryIndex : text.length;
+    payload = text.slice(payloadStart, end >= 0 ? end : limit);
+  } else {
+    // Recover JSON from malformed streams that emit a closing marker before the payload.
+    const firstEnd = text.indexOf(endMarker);
+    if (firstEnd >= 0) {
+      const payloadStart = firstEnd + endMarker.length;
+      const secondEnd = text.indexOf(endMarker, payloadStart);
+      const limit = summaryIndex >= payloadStart ? summaryIndex : text.length;
+      payload = text.slice(payloadStart, secondEnd >= 0 ? secondEnd : limit);
+    }
+  }
+
   let visuals: ReturnType<typeof normalizeManuscriptVisuals> = [];
-  try {
-    const parsed = JSON.parse(rawPayload) as unknown;
+  if (payload.trim()) {
+    const parsed = parseFirstBalancedJson(payload);
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
       visuals = normalizeManuscriptVisuals((parsed as Record<string, unknown>).visuals);
-    } else {
+    } else if (Array.isArray(parsed)) {
       visuals = normalizeManuscriptVisuals(parsed);
     }
-  } catch (error) {
-    console.warn("Could not parse generated manuscript visuals; continuing with text only.", error);
+    if (!visuals.length) console.warn("Could not recover valid manuscript visuals from the generated visual block.");
   }
-  const content = (text.slice(0, start) + text.slice(end + endMarker.length)).trim();
-  return { content, visuals };
+
+  return { content: stripInternalManuscriptArtifacts(text), visuals };
 }
 
 app.post("/api/book/chapter", async (req: Request, res: Response) => {
@@ -577,7 +625,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const bookTitle = rawBookTitle.trim().slice(0, 500);
     const chapterTitle = rawChapterTitle.trim().slice(0, 500);
     const prevSummary = typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
-    const partialContent = typeof rawPartialContent === "string" ? rawPartialContent.slice(0, 150000) : "";
+    const partialContent = typeof rawPartialContent === "string" ? stripInternalManuscriptArtifacts(rawPartialContent).slice(0, 150000) : "";
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
@@ -670,7 +718,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       "VISUAL DECISION: Add zero to four visuals only when each one materially improves understanding. Match the format to the information: bar for category comparison, line for change over ordered time/steps, pie only for parts of one complete whole, flowchart for a procedure, timeline for dated events, table for compact comparison/reference, and diagram/illustration for systems, anatomy, spatial ideas, or relationships. Do not decorate pages or repeat prose.",
       "VISUAL ART DIRECTION: Every visual must look like a carefully art-directed textbook/editorial infographic, not a generic placeholder. Use a clear information hierarchy, concise specific title, optional one-line subtitle, short labels, balanced whitespace, consistent units, aligned baselines, readable contrast, and deliberate grouping. Prefer one strong focal point over many competing boxes. Use a restrained coordinated palette; keep the layout calm, precise, modern, and print-friendly. Diagram nodes should explain meaningful concepts, and relationships should connect only explicitly supported concepts. Flowcharts must preserve the real order of operations; timelines must preserve chronology; tables must use consistent comparable columns.",
       "VISUAL ACCURACY: Never invent chart numbers, dates, labels, statistics, sources, causes, or relationships. Chart values must come from facts or examples already established in the chapter or supplied by the user. Label hypothetical teaching data as illustrative. Use a unit only when the chapter establishes it. A sourceNote may only name a source that is explicitly identified in the chapter or supplied by the user; never fabricate citations. If reliable numerical data is absent, use a concept diagram, flowchart, timeline, illustration, or table instead of a fake graph. Do not force a pie chart unless the categories form a complete whole.",
-      'VISUAL OUTPUT FORMAT: after all chapter prose, write a new line with exactly ' + visualStartMarker + ', then one valid JSON object, then a new line with exactly ' + visualEndMarker + '. The JSON object shape is {"visuals":[...]}. All objects support optional "subtitle","caption","sourceNote". Examples: bar/line/pie {"type":"bar","title":"...","subtitle":"...","caption":"...","unit":"...","labels":["...","..."],"values":[1,2]}; flowchart {"type":"flowchart","title":"...","steps":["...","..."]}; timeline {"type":"timeline","title":"...","events":[{"date":"...","title":"...","description":"..."}]}; table {"type":"table","title":"...","columns":["...","..."],"rows":[["...","..."]]}; diagram or illustration {"type":"diagram","title":"...","nodes":[{"label":"...","description":"..."},{"label":"...","description":"..."}],"relationships":[{"from":"...","to":"...","label":"..."}]}. Chart objects may include "unit" when factually known. Relationship endpoints must exactly match node labels. Use only these types: bar, line, pie, flowchart, timeline, table, diagram, illustration. If no visual is useful, output {"visuals":[]}. Keep all labels and captions concise, accurate, and in the manuscript natural mixed-language style.',
+      'VISUAL OUTPUT FORMAT: after all chapter prose, write exactly one new line with ' + visualStartMarker + ', then one valid JSON object, then exactly one new line with ' + visualEndMarker + '. Never output a closing marker before the opening marker, never repeat either marker, and never put a backslash before a marker. The JSON object shape is {"visuals":[...]}. All objects support optional "subtitle","caption","sourceNote". Examples: bar/line/pie {"type":"bar","title":"...","subtitle":"...","caption":"...","unit":"...","labels":["...","..."],"values":[1,2]}; flowchart {"type":"flowchart","title":"...","steps":["...","..."]}; timeline {"type":"timeline","title":"...","events":[{"date":"...","title":"...","description":"..."}]}; table {"type":"table","title":"...","columns":["...","..."],"rows":[["...","..."]]}; diagram or illustration {"type":"diagram","title":"...","nodes":[{"label":"...","description":"..."},{"label":"...","description":"..."}],"relationships":[{"from":"...","to":"...","label":"..."}]}. Chart objects may include "unit" when factually known. Relationship endpoints must exactly match node labels. Use only these types: bar, line, pie, flowchart, timeline, table, diagram, illustration. If no visual is useful, output {"visuals":[]}. Keep all labels and captions concise, accurate, and in the manuscript natural mixed-language style.',
       "After the visual end marker, write a new line containing exactly " + summaryMarker + ", followed by a concise internal summary (2-4 sentences) primarily in Bengali. Preserve English technical terms, Arabic wording, mathematical symbols, names, and units in their correct forms. The marker and summary must not appear in the chapter prose."
     ].filter(Boolean).join("\n");
 
@@ -699,6 +747,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     let completed = false;
     let lastModelError: unknown = null;
     const maxTokenContinuationsPerProvider = 2;
+    const maxTransientStreamRetriesPerProvider = 2;
     const emitProgress = (content: string, provider: AIProvider, fallback = false) => {
       if (clientDisconnected || res.writableEnded) return;
       res.write("data: " + JSON.stringify({ type: "progress", content, length: content.length, provider, ...(fallback ? { fallback: true } : {}) }) + "\n\n");
@@ -708,6 +757,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       const providerKey = aiSettings.apiKeys[provider];
       if (!providerKey) continue;
       let tokenContinuationCount = 0;
+      let transientStreamRetryCount = 0;
       let advanceToFallback = false;
       while (!completed && !clientDisconnected && !advanceToFallback) {
         generatedText = "";
@@ -829,10 +879,27 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           break;
         } catch (providerError) {
           lastModelError = providerError;
-          if (!isProviderFallbackError(providerError) || providerIndex === aiSettings.providers.length - 1) throw providerError;
-          const marker = generatedText.indexOf(summaryMarker);
           const partialOutput = getVisibleChapterDraft(generatedText, visualStartMarker, summaryMarker);
-          resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+          if (partialOutput.trim()) {
+            resumableContent = joinChapterContinuation(resumableContent, partialOutput);
+            if (resumableContent.length > 150000) throw new HttpError(502, "This chapter reached the safe resume size limit. Its saved text is preserved.");
+            emitProgress(resumableContent, provider);
+            lastProgressAt = Date.now();
+          }
+
+          // A 503/UNAVAILABLE stream can fail after returning useful text. Resume from
+          // the saved checkpoint and retry the same Free Mode provider before stopping.
+          if (isModelOverloaded(providerError) && !isDailyQuotaError(providerError) &&
+              transientStreamRetryCount < maxTransientStreamRetriesPerProvider && !clientDisconnected) {
+            transientStreamRetryCount += 1;
+            const delayMs = 1400 * Math.pow(2, transientStreamRetryCount - 1) + Math.floor(Math.random() * 500);
+            console.warn(provider + " stream was temporarily unavailable; resuming saved text and retrying (" +
+              transientStreamRetryCount + "/" + maxTransientStreamRetriesPerProvider + ").");
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            continue;
+          }
+
+          if (!isProviderFallbackError(providerError) || providerIndex === aiSettings.providers.length - 1) throw providerError;
           const nextProvider = aiSettings.providers[providerIndex + 1];
           console.warn(provider + " failed while streaming; continuing saved text with " + nextProvider + ".");
           emitProgress(resumableContent, nextProvider, true);
