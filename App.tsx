@@ -1,108 +1,407 @@
 
-import React, { useState, useRef } from 'react';
-import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
-import { generateBookStructure, generateChapterContent } from './services/geminiService';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter, normalizeManuscriptVisuals, stripInternalManuscriptArtifacts } from './types';
+import ManuscriptVisuals, { manuscriptVisualsToHtml } from './components/ManuscriptVisuals';
+import MathematicsContentPreview from './components/MathematicsContentPreview';
+import { manuscriptContentToHtml, manuscriptMathStyles } from './utils/manuscriptMath';
+import { AIProvider, AIProviderKeys, generateBookStructure, generateChapterContent, testAIProviderKey } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
+import GeminiKeyDrawer from './components/GeminiKeyDrawer';
+
+const WORKSPACE_KEY = 'aetherscribe.workspace.v1';
+const LEGACY_GEMINI_KEY_STORAGE = 'aetherscribe.gemini.key.v1';
+
+interface PartialChapterDraft { index: number; title: string; content: string; }
+interface SecureKeyStoreBridge {
+  getApiKeys: () => Promise<Partial<AIProviderKeys>>;
+  setApiKey: (provider: AIProvider, key: string) => Promise<void>;
+  removeApiKey: (provider: AIProvider) => Promise<void>;
+}
+const getSecureKeyStore = () => (window as Window & { aetherSecureStore?: SecureKeyStoreBridge }).aetherSecureStore;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const normalizeBookConfig = (value: unknown): BookConfig => {
+  const raw = isRecord(value) ? value : {};
+  const chapterCount = Number(raw.chapterCount);
+  return {
+    tone: typeof raw.tone === 'string' && raw.tone.trim() ? raw.tone.trim().slice(0, 100) : DEFAULT_BOOK_CONFIG.tone,
+    targetAudience: typeof raw.targetAudience === 'string' && raw.targetAudience.trim()
+      ? raw.targetAudience.trim().slice(0, 120)
+      : DEFAULT_BOOK_CONFIG.targetAudience,
+    chapterCount: Number.isFinite(chapterCount)
+      ? Math.max(3, Math.min(12, Math.round(chapterCount)))
+      : DEFAULT_BOOK_CONFIG.chapterCount,
+    customNote: typeof raw.customNote === 'string' ? raw.customNote.slice(0, 300) : '',
+  };
+};
+
+const createEmptyWorkspace = () => ({
+  topic: '',
+  book: null as Book | null,
+  bookConfig: { ...DEFAULT_BOOK_CONFIG },
+  language: 'Bengali',
+  partialChapter: null as PartialChapterDraft | null,
+  status: GenerationState.IDLE,
+});
+
+const loadWorkspace = () => {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_KEY);
+    if (!raw) return createEmptyWorkspace();
+
+    const saved: unknown = JSON.parse(raw);
+    if (!isRecord(saved)) return createEmptyWorkspace();
+
+    let book: Book | null = null;
+    if (
+      isRecord(saved.book) &&
+      typeof saved.book.title === 'string' &&
+      Array.isArray(saved.book.tableOfContents) &&
+      Array.isArray(saved.book.chapters)
+    ) {
+      const rawTitles = saved.book.tableOfContents as unknown[];
+      const tableOfContents: string[] = rawTitles
+        .flatMap((item): string[] => {
+          if (typeof item !== 'string' || !item.trim()) return [];
+          return [item.trim().slice(0, 300)];
+        })
+        .slice(0, 12);
+      const chapters = saved.book.chapters
+        .filter((item): item is Record<string, unknown> & { title: string; content: string } =>
+          isRecord(item) && typeof item.title === 'string' && typeof item.content === 'string')
+        .map((item, index): Chapter => ({
+          id: typeof item.id === 'string' && item.id ? item.id : `restored-${index + 1}`,
+          title: item.title.trim().slice(0, 300),
+          content: stripInternalManuscriptArtifacts(item.content),
+          summary: typeof item.summary === 'string' ? item.summary.slice(0, 4000) : '',
+          visuals: normalizeManuscriptVisuals(item.visuals),
+        }))
+        .slice(0, tableOfContents.length);
+
+      if (tableOfContents.length > 0) {
+        book = {
+          title: saved.book.title.trim().slice(0, 500) || 'Untitled Book',
+          author: typeof saved.book.author === 'string' ? saved.book.author.slice(0, 200) : 'Author',
+          genre: typeof saved.book.genre === 'string' ? saved.book.genre.slice(0, 120) : 'General',
+          tableOfContents,
+          chapters,
+          config: normalizeBookConfig(saved.book.config ?? saved.bookConfig),
+        };
+      }
+    }
+
+    const config = normalizeBookConfig(saved.bookConfig ?? book?.config);
+    const language = 'Bengali';
+    const candidateDraft = saved.partialChapter;
+    const partialChapter =
+      book &&
+      isRecord(candidateDraft) &&
+      typeof candidateDraft.index === 'number' &&
+      Number.isInteger(candidateDraft.index) &&
+      candidateDraft.index === book.chapters.length &&
+      candidateDraft.index >= 0 &&
+      candidateDraft.index < book.tableOfContents.length &&
+      candidateDraft.title === book.tableOfContents[candidateDraft.index] &&
+      typeof candidateDraft.content === 'string'
+        ? {
+            index: candidateDraft.index as number,
+            title: candidateDraft.title as string,
+            content: stripInternalManuscriptArtifacts(candidateDraft.content).slice(0, 150000),
+          }
+        : null;
+
+    const isComplete = Boolean(book && book.chapters.length >= book.tableOfContents.length);
+    return {
+      topic: typeof saved.topic === 'string' ? saved.topic.slice(0, 2000) : '',
+      book,
+      bookConfig: config,
+      language,
+      partialChapter,
+      status: isComplete ? GenerationState.COMPLETED : (book ? GenerationState.STOPPED : GenerationState.IDLE),
+    };
+  } catch {
+    return createEmptyWorkspace();
+  }
+};
 
 const App: React.FC = () => {
-  const [topic, setTopic] = useState('');
-  const [status, setStatus] = useState<GenerationState>(GenerationState.IDLE);
-  const [book, setBook] = useState<Book | null>(null);
-  const [language, setLanguage] = useState('English');
+  const [initialWorkspace] = useState(loadWorkspace);
+  const [topic, setTopic] = useState(initialWorkspace.topic);
+  const [status, setStatus] = useState<GenerationState>(initialWorkspace.status);
+  const [book, setBook] = useState<Book | null>(initialWorkspace.book);
+  const [language, setLanguage] = useState(initialWorkspace.language || 'Bengali');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
-  const [isCopied, setIsCopied] = useState(false);
-  const [showPrintTip, setShowPrintTip] = useState(false);
+  const [currentChapterChars, setCurrentChapterChars] = useState(0);
+  const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
+    const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [bookConfig, setBookConfig] = useState<BookConfig>(DEFAULT_BOOK_CONFIG);
+  const [bookConfig, setBookConfig] = useState<BookConfig>(initialWorkspace.bookConfig);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
+  const [isGeminiKeyOpen, setIsGeminiKeyOpen] = useState(false);
+  const closeConfigDrawer = useCallback(() => setIsConfigOpen(false), []);
+  const closeGeminiKeyDrawer = useCallback(() => setIsGeminiKeyOpen(false), []);
+  const [apiKeys, setApiKeys] = useState<AIProviderKeys>({ deepseek: '', gemini: '', openai: '' });
+  const [apiKeyReady, setApiKeyReady] = useState(false);
+  const [partialChapter, setPartialChapter] = useState<PartialChapterDraft | null>(initialWorkspace.partialChapter);
+  const partialChapterRef = useRef<PartialChapterDraft | null>(initialWorkspace.partialChapter);
+  const activeBookRef = useRef<Book | null>(initialWorkspace.book);
   const stopWritingRef = useRef(false);
+  const generationLockRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    const restoreApiKeys = async () => {
+      const restored: AIProviderKeys = { deepseek: '', gemini: '', openai: '' };
+      let legacyGeminiKey = '';
+      try {
+        try { legacyGeminiKey = localStorage.getItem(LEGACY_GEMINI_KEY_STORAGE) || ''; } catch { /* browser storage may be blocked */ }
+        const secureStore = getSecureKeyStore();
+        if (secureStore) {
+          try {
+            const saved = await secureStore.getApiKeys();
+            for (const provider of ['deepseek', 'gemini', 'openai'] as AIProvider[]) {
+              const value = saved?.[provider];
+              if (typeof value === 'string') restored[provider] = value;
+            }
+            if (legacyGeminiKey && !restored.gemini) {
+              await secureStore.setApiKey('gemini', legacyGeminiKey);
+              restored.gemini = legacyGeminiKey;
+            }
+            if (legacyGeminiKey) { try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* ignore */ } }
+          } catch {
+            if (legacyGeminiKey) {
+              restored.gemini = legacyGeminiKey;
+              try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* ignore */ }
+            }
+            if (!cancelled) setErrorMessage('Windows secure API-key storage could not be read. Re-enter and save your provider keys in Settings.');
+          }
+        } else if (legacyGeminiKey) {
+          restored.gemini = legacyGeminiKey;
+          try { localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE); } catch { /* ignore */ }
+        }
+      } catch {
+        if (!cancelled) setErrorMessage('Could not restore the saved provider keys. Add them again in Settings.');
+      } finally {
+        if (!cancelled) { setApiKeys(restored); setApiKeyReady(true); }
+      }
+    };
+    void restoreApiKeys();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    partialChapterRef.current = partialChapter;
+  }, [partialChapter]);
+
+  useEffect(() => {
+    activeBookRef.current = book;
+  }, [book]);
+
+  useEffect(() => {
+    if (!book && !topic.trim()) {
+      try { localStorage.removeItem(WORKSPACE_KEY); } catch (error) { console.warn('Workspace cleanup unavailable:', error); }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+          topic,
+          book,
+          bookConfig,
+          language,
+          partialChapter,
+          status: book ? status : GenerationState.IDLE,
+          savedAt: new Date().toISOString(),
+        }));
+      } catch (error) {
+        console.warn('Workspace autosave unavailable:', error);
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [book, topic, bookConfig, language, partialChapter, status]);
+
   const startWriting = async () => {
-    if (!topic.trim()) return;
+    if (generationLockRef.current || (!topic.trim() && !book)) return;
+    if (!apiKeyReady) {
+      setErrorMessage('Checking saved API key. Please try again in a moment.');
+      return;
+    }
+    if (![apiKeys.deepseek, apiKeys.gemini, apiKeys.openai].some((key: string) => key.trim())) {
+      setIsGeminiKeyOpen(true);
+      setErrorMessage('Add at least one DeepSeek, Gemini, or OpenAI API key before generating a book.');
+      return;
+    }
+    generationLockRef.current = true;
     setIsConfigOpen(false);
     stopWritingRef.current = false;
     setErrorMessage(null);
-    abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    
+
     try {
-      setBook(null);
-      setStatus(GenerationState.GENERATING_TOC);
-      const activeConfig = { ...bookConfig };
-      const structure = await generateBookStructure(topic, activeConfig, controller.signal);
-      if (stopWritingRef.current) return;
-      setLanguage(structure.language || 'English');
-      
-      const newBook: Book = {
-        title: structure.title,
-        author: structure.author,
-        genre: structure.genre,
-        tableOfContents: structure.tableOfContents,
-        chapters: [],
-        config: activeConfig
-      };
-      
-      setBook(newBook);
+      let activeBook = book;
+      let activeLanguage = language;
+      const activeConfig = { ...(activeBook?.config ?? bookConfig) };
+
+      if (!activeBook) {
+        setStatus(GenerationState.GENERATING_TOC);
+        const structure = await generateBookStructure(topic.trim(), activeConfig, controller.signal, apiKeys);
+        if (stopWritingRef.current) return;
+        const chapterTitles = Array.isArray(structure?.tableOfContents)
+          ? structure.tableOfContents.filter((item) => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(0, 12)
+          : [];
+        const expectedChapterCount = activeConfig.chapterCount;
+        if (
+          typeof structure?.title !== 'string' || !structure.title.trim() ||
+          chapterTitles.length !== expectedChapterCount
+        ) {
+          throw new Error('The AI returned an incomplete book outline. Your topic is saved; choose Retry Generation to try again.');
+        }
+        activeLanguage = 'Bengali';
+        setLanguage(activeLanguage);
+        activeBook = {
+          title: structure.title.trim().slice(0, 500),
+          author: typeof structure.author === 'string' && structure.author.trim() ? structure.author.trim().slice(0, 200) : 'Author',
+          genre: typeof structure.genre === 'string' && structure.genre.trim() ? structure.genre.trim().slice(0, 120) : 'General',
+          tableOfContents: chapterTitles,
+          chapters: [],
+          config: activeConfig
+        };
+        setBook(activeBook);
+        activeBookRef.current = activeBook;
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage, partialChapter: null,
+            status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (error) { console.warn('Workspace checkpoint unavailable:', error); }
+      }
+
       setStatus(GenerationState.GENERATING_CONTENT);
-      
-      let prevSummary = '';
-      const completedChapters: Chapter[] = [];
+      const completedChapters = [...activeBook.chapters];
+      let prevSummary = completedChapters.length
+        ? (completedChapters[completedChapters.length - 1].summary || '')
+        : '';
 
-      for (const chapterTitle of structure.tableOfContents) {
+      for (let index = completedChapters.length; index < activeBook.tableOfContents.length; index++) {
         if (stopWritingRef.current) break;
-
+        const chapterTitle = activeBook.tableOfContents[index];
         setCurrentGeneratingChapter(chapterTitle);
-        const { content, summary } = await generateChapterContent(
-          structure.title, 
-          chapterTitle, 
-          structure.language || 'English', 
+        const savedDraft = partialChapterRef.current;
+        const resumeText = savedDraft && savedDraft.index === index && savedDraft.title === chapterTitle
+          ? stripInternalManuscriptArtifacts(savedDraft.content)
+          : "";
+        const initialDraft: PartialChapterDraft = { index, title: chapterTitle, content: resumeText };
+        partialChapterRef.current = initialDraft;
+        setPartialChapter(initialDraft);
+        setCurrentChapterChars(resumeText.length);
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage,
+            partialChapter: initialDraft, status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (checkpointError) { console.warn('Draft checkpoint unavailable:', checkpointError); }
+
+        const { content, summary, visuals } = await generateChapterContent(
+          activeBook.title,
+          chapterTitle,
+          activeLanguage || 'Bengali',
           prevSummary,
           activeConfig,
-          controller.signal
+          controller.signal,
+          (currentContent) => {
+            const safeContent = stripInternalManuscriptArtifacts(currentContent);
+            const draft: PartialChapterDraft = { index, title: chapterTitle, content: safeContent };
+            partialChapterRef.current = draft;
+            setPartialChapter(draft);
+            setCurrentChapterChars(safeContent.length);
+            // Persist live chapter text so quota/network interruptions can resume inside this chapter.
+            try {
+              localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+                topic, book: activeBook, bookConfig: activeConfig, language: activeLanguage,
+                partialChapter: draft, status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+              }));
+            } catch (checkpointError) { console.warn('Live draft checkpoint unavailable:', checkpointError); }
+          },
+          apiKeys,
+          resumeText
         );
-        
-        if (stopWritingRef.current) break;
 
+        if (stopWritingRef.current) break;
         const newChapter: Chapter = {
           id: Math.random().toString(36).substr(2, 9),
           title: chapterTitle,
-          content: content,
-          summary: summary
+          content: normalizeManuscriptText(stripInternalManuscriptArtifacts(content)),
+          summary,
+          visuals: normalizeManuscriptVisuals(visuals)
         };
-        
         completedChapters.push(newChapter);
         prevSummary = summary;
-        
-        setBook(prev => prev ? { ...prev, chapters: [...completedChapters] } : null);
+        const checkpointBook = { ...activeBook, chapters: [...completedChapters] };
+        activeBook = checkpointBook;
+        activeBookRef.current = checkpointBook;
+        setBook(checkpointBook);
+        partialChapterRef.current = null;
+        setPartialChapter(null);
+        // Persist every completed chapter immediately, not just on the debounced autosave.
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: checkpointBook, bookConfig: activeConfig, language: activeLanguage, partialChapter: null,
+            status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (error) { console.warn('Chapter checkpoint unavailable:', error); }
       }
-      
+
       if (!stopWritingRef.current) {
-        setStatus(GenerationState.COMPLETED);
+        const isComplete = completedChapters.length >= activeBook.tableOfContents.length;
+        setStatus(isComplete ? GenerationState.COMPLETED : GenerationState.STOPPED);
         setCurrentGeneratingChapter(null);
       }
     } catch (error) {
-      if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) {
-        return;
-      }
-      console.error("Error during book generation:", error);
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to generate book content.');
+      if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
+      const rawMessage = error instanceof Error ? error.message : 'Unable to generate book content.';
+      const safeMessage = [apiKeys.deepseek, apiKeys.gemini, apiKeys.openai].reduce<string>(
+        (message, key) => key ? message.split(key).join('[hidden]') : message,
+        rawMessage
+      ).replace(/AIza[0-9A-Za-z_-]{20,}/g, '[hidden]')
+        .replace(/([?&]key=)[^&\s]+/gi, '$1[hidden]');
+      console.error("Error during book generation:", safeMessage);
+      setErrorMessage(safeMessage);
       setCurrentGeneratingChapter(null);
       setStatus(GenerationState.ERROR);
+      // Keep the active chapter draft and completed chapters for exact in-chapter resume.
+      const latestBook = activeBookRef.current ?? book;
+      if (latestBook) {
+        setBook(latestBook);
+        try {
+          localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+            topic, book: latestBook, bookConfig: latestBook.config ?? bookConfig, language,
+            partialChapter: partialChapterRef.current, status: GenerationState.STOPPED, savedAt: new Date().toISOString()
+          }));
+        } catch (saveError) { console.warn('Error checkpoint unavailable:', saveError); }
+      }
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        generationLockRef.current = false;
+      }
     }
   };
 
   const stopWriting = () => {
     stopWritingRef.current = true;
     abortControllerRef.current?.abort();
-    setStatus(GenerationState.COMPLETED);
+    setStatus(GenerationState.STOPPED);
     setCurrentGeneratingChapter(null);
   };
 
   const handlePrint = () => {
+    setEditingChapterId(null);
     setShowPrintTip(true);
     // Give user 2 seconds to read the tip before opening print dialog
     setTimeout(() => {
@@ -111,60 +410,46 @@ const App: React.FC = () => {
     }, 2000);
   };
 
-  const downloadAsText = () => {
+  const normalizeManuscriptText = (value: string) => value
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n|\/n/g, '\n')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const downloadAsDoc = () => {
     if (!book) return;
-    const content = `
-${book.title.toUpperCase()}
-By ${book.author}
-Genre: ${book.genre}
-
-TABLE OF CONTENTS
-${book.tableOfContents.map((t, i) => `${i + 1}. ${t}`).join('\n')}
-
-${book.chapters.map((c, i) => `\n\nCHAPTER ${i + 1}: ${c.title}\n\n${c.content}`).join('\n')}
-
----
-Generated by AetherScribe AI
-    `;
-    const blob = new Blob([content], { type: 'text/plain' });
+    const paragraphs = (value: string) => manuscriptContentToHtml(normalizeManuscriptText(value));
+    const toc = book.tableOfContents.map((title, index) => '<p class="toc-item">' + (index + 1) + '. ' + escapeHtml(title) + '</p>').join('');
+    const chapters = book.chapters.map((chapter, index) => '<section class="chapter"><div class="kicker">CHAPTER ' + (index + 1) + '</div><h1>' + escapeHtml(chapter.title) + '</h1><div class="ornament">◆</div><div class="prose">' + paragraphs(chapter.content) + '</div>' + manuscriptVisualsToHtml(chapter.visuals) + '</section>').join('');
+    const documentHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:2.4cm 2.2cm 2.5cm 2.6cm}body{font-family:Georgia,serif;color:#222;font-size:11pt;line-height:1.75}.cover{page-break-after:always;text-align:center;padding-top:5cm}.cover h1{font-size:30pt;line-height:1.2;margin:0 0 1.2cm}.author{font-size:14pt;letter-spacing:2px;text-transform:uppercase}.genre{margin-top:4cm;color:#777;letter-spacing:3px;text-transform:uppercase}.toc{page-break-after:always;padding-top:1cm}.toc h1{text-align:center;font-size:20pt;margin-bottom:1.2cm}.toc-item{border-bottom:1px dotted #aaa;padding:5pt 0;margin:0}.chapter{page-break-before:always}.kicker{text-align:center;color:#777;font:bold 9pt Arial;letter-spacing:4px;margin-bottom:12pt}.chapter h1{text-align:center;font-size:23pt;line-height:1.25;margin:0 0 18pt;page-break-after:avoid}.ornament{text-align:center;color:#999;margin-bottom:30pt}.prose p{text-align:justify;text-indent:1.25cm;margin:0 0 9pt;orphans:3;widows:3}' + manuscriptMathStyles + '</style></head><body><section class="cover"><h1>' + escapeHtml(book.title) + '</h1><p class="author">By ' + escapeHtml(book.author) + '</p><p class="genre">' + escapeHtml(book.genre) + '</p></section><section class="toc"><h1>Contents</h1>' + toc + '</section>' + chapters + '</body></html>';
+    const blob = new Blob(['\ufeff', documentHtml], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${book.title.replace(/\s+/g, '_')}_Manuscript.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = (book.title.replace(/[^a-z0-9-_ ]/gi, '').replace(/\s+/g, '_') || 'Manuscript') + '.doc';
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-
-  const copyToClipboard = () => {
-    if (!book) return;
-    const text = `
-${book.title}
-By ${book.author}
-Genre: ${book.genre}
-
-Table of Contents:
-${book.tableOfContents.map((t, i) => `${i + 1}. ${t}`).join('\n')}
-
-${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`).join('\n')}
-    `;
-    navigator.clipboard.writeText(text).then(() => {
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
-    });
-  };
-
   const reset = () => {
-    if (status === GenerationState.GENERATING_CONTENT || status === GenerationState.GENERATING_TOC) {
+    if ((book || topic.trim()) && !window.confirm('Start a new book? Your current saved manuscript will be cleared from this workspace.')) {
+      return;
+    }
+    if (abortControllerRef.current) {
       stopWritingRef.current = true;
-      abortControllerRef.current?.abort();
+      abortControllerRef.current.abort();
     }
     setBook(null);
     setTopic('');
     setErrorMessage(null);
     setStatus(GenerationState.IDLE);
     setCurrentGeneratingChapter(null);
+    partialChapterRef.current = null;
+    setPartialChapter(null);
+    activeBookRef.current = null;
   };
 
   return (
@@ -193,10 +478,12 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
 
       {/* Top Header / Navigation */}
       <nav className="no-print bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between sticky top-0 z-50 shadow-md">
-        <div className="flex items-center gap-3 cursor-pointer group" onClick={reset}>
-          <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center group-hover:bg-indigo-500 transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-zinc-800 border border-zinc-700 rounded-xl flex items-center justify-center group-hover:bg-zinc-700 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-zinc-100" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-label="AetherScribe book icon">
+              <path d="M12 6.5c-2.2-1.5-5.2-1.8-8-.8v12c2.8-.9 5.8-.7 8 .8 2.2-1.5 5.2-1.7 8-.8v-12c-2.8-1-5.8-.7-8 .8Z" />
+              <path d="M12 6.5v12" />
+              <path d="M6.5 9.4 9 10M6.5 12.4 9 13M17.5 9.4 15 10M17.5 12.4 15 13" />
             </svg>
           </div>
           <div>
@@ -206,27 +493,49 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
         </div>
         
         <div className="flex items-center gap-4">
-          {(status === GenerationState.COMPLETED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
+          <button type="button" onClick={() => setIsGeminiKeyOpen(true)} title="Manage AI provider API keys" className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"><span className="h-2 w-2 rounded-full bg-emerald-400"></span>{Object.values(apiKeys).filter(Boolean).length} AI provider{Object.values(apiKeys).filter(Boolean).length === 1 ? '' : 's'} connected</button>
+          <a
+            href="https://chat.deepseek.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open official DeepSeek Chat — free chat service"
+            aria-label="Open official DeepSeek Chat"
+            className="inline-flex items-center gap-2 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition-colors"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 5.5h16v10H9l-5 4v-14Z" />
+              <path d="M8 9h8M8 12h5" />
+            </svg>
+            <span>DeepSeek Chat</span>
+            <span aria-hidden="true" className="text-[10px]">↗</span>
+          </a>
+          {(status === GenerationState.COMPLETED || status === GenerationState.STOPPED || status === GenerationState.GENERATING_TOC || (status === GenerationState.GENERATING_CONTENT && book) || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
-              {status === GenerationState.GENERATING_CONTENT ? (
+              {status === GenerationState.GENERATING_CONTENT || status === GenerationState.GENERATING_TOC ? (
                 <Button onClick={stopWriting} variant="secondary" className="border-red-500/30 text-red-400 hover:bg-red-500/10">
                   Stop Writing
                 </Button>
               ) : (
-                <Button onClick={reset} variant="secondary">New</Button>
+                <>
+                  {book && book.chapters.length < book.tableOfContents.length && (
+                    <Button onClick={startWriting} variant="primary" className="shadow-indigo-500/20 shadow-lg">
+                      Continue Writing · {book.chapters.length}/{book.tableOfContents.length}
+                    </Button>
+                  )}
+                  <Button onClick={reset} variant="secondary">New</Button>
+                </>
               )}
-              <Button onClick={downloadAsText} variant="secondary" title="Download as .txt">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
-                </svg>
-                Text
-              </Button>
-              <Button onClick={handlePrint} variant="primary" className="px-6">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                </svg>
-                PDF / Print
-              </Button>
+              {book && (
+                <>
+                  <Button onClick={downloadAsDoc} variant="secondary" title="Export professionally formatted Word document">Word DOC</Button>
+                  <Button onClick={handlePrint} variant="primary" className="px-6">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
+                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                    </svg>
+                    PDF / Print
+                  </Button>
+                </>
+              )}
             </div>
           )}
           {status === GenerationState.IDLE && (
@@ -252,8 +561,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                 </svg>
                 <span className="hidden sm:inline">Configure</span>
               </Button>
-              <Button onClick={startWriting} isLoading={status !== GenerationState.IDLE} className="px-4 sm:px-8 shadow-indigo-500/20 shadow-xl whitespace-nowrap shrink-0">
-                Begin Authorship
+              <Button onClick={startWriting} isLoading={status !== GenerationState.IDLE || !apiKeyReady} disabled={!apiKeyReady} title={!apiKeyReady ? 'Checking saved API key…' : undefined} className="px-4 sm:px-8 shadow-indigo-500/20 shadow-xl whitespace-nowrap shrink-0">
+                {apiKeyReady ? 'Begin Authorship' : 'Preparing…'}
               </Button>
             </div>
           )}
@@ -261,12 +570,31 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
       </nav>
 
       {/* Configuration Slide-Over Drawer */}
+      <GeminiKeyDrawer isOpen={isGeminiKeyOpen} apiKeys={apiKeys} onSave={async (provider, value) => {
+        const clean = value.trim();
+        const secureStore = getSecureKeyStore();
+        if (!clean) {
+          try {
+            if (secureStore) await secureStore.removeApiKey(provider);
+            setApiKeys((current) => ({ ...current, [provider]: '' }));
+            return null;
+          } catch (error) { return error instanceof Error ? error.message : 'Could not remove the saved provider key.'; }
+        }
+        try {
+          await testAIProviderKey(provider, clean);
+          if (secureStore) await secureStore.setApiKey(provider, clean);
+          setApiKeys((current) => ({ ...current, [provider]: clean }));
+          return null;
+        } catch (error) { return error instanceof Error ? error.message : 'Provider API key verification or secure save failed.'; }
+      }} onClose={closeGeminiKeyDrawer} />
       <ConfigDrawer
         isOpen={isConfigOpen}
         config={bookConfig}
         onChange={setBookConfig}
-        onClose={() => setIsConfigOpen(false)}
+        onClose={closeConfigDrawer}
       />
+
+
 
       {/* Main Viewport */}
       <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
@@ -328,17 +656,27 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <span>{(book?.config ?? bookConfig).chapterCount} Chapters</span>
                 </div>
                 
+                <div className="mb-6 flex items-center justify-between rounded-xl border border-indigo-500/20 bg-indigo-500/5 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="relative flex h-2 w-2">
+                      {(status === GenerationState.GENERATING_TOC || status === GenerationState.GENERATING_CONTENT) && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-60"></span>}
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-400"></span>
+                    </span>
+                    <span className="text-xs font-bold text-indigo-200">AI Thinking Enabled</span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">High</span>
+                </div>
                 <div className="space-y-8">
                   <div className="relative pl-6 border-l-2 border-zinc-800">
                     <div className={`absolute -left-[5px] top-0 w-2 h-2 rounded-full ${status === GenerationState.GENERATING_TOC ? 'bg-indigo-500 ring-4 ring-indigo-500/20' : 'bg-green-500'}`}></div>
                     <p className={`text-xs font-black mb-1 ${status === GenerationState.GENERATING_TOC ? 'text-indigo-400' : 'text-zinc-400'}`}>01. ARCHITECTURE</p>
-                    <p className="text-sm text-zinc-500">Generating chapters and structure.</p>
+                    <p className="text-sm text-zinc-500">Thinking through the book structure and chapter plan.</p>
                   </div>
 
                   <div className="relative pl-6 border-l-2 border-zinc-800">
                     <div className={`absolute -left-[5px] top-0 w-2 h-2 rounded-full ${status === GenerationState.GENERATING_CONTENT ? 'bg-indigo-500 ring-4 ring-indigo-500/20' : status === GenerationState.COMPLETED ? 'bg-green-500' : 'bg-zinc-800'}`}></div>
                     <p className={`text-xs font-black mb-1 ${status === GenerationState.GENERATING_CONTENT ? 'text-indigo-400' : status === GenerationState.COMPLETED ? 'text-zinc-400' : 'text-zinc-600'}`}>02. COMPOSITION</p>
-                    <p className="text-sm text-zinc-500">Drafting high-quality literary prose.</p>
+                    <p className="text-sm text-zinc-500">Thinking through and composing high-quality literary prose.</p>
                   </div>
                 </div>
                 
@@ -346,6 +684,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <div className="mt-12 p-5 bg-indigo-600/5 rounded-2xl border border-indigo-500/10 animate-pulse">
                     <p className="text-[9px] text-indigo-400 uppercase font-black tracking-widest mb-2">Ink on Page</p>
                     <p className="text-sm text-zinc-200 font-serif italic truncate">"{currentGeneratingChapter}"</p>
+                    <p className="text-xs text-indigo-300 mt-2 tabular-nums">Receiving model output · {currentChapterChars.toLocaleString()} chars</p>
                   </div>
                 )}
 
@@ -358,19 +697,28 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                        Manuscript Ready
                     </p>
                     <p className="text-zinc-500 text-xs leading-relaxed">
-                       আপনার বইটি সম্পূর্ণ হয়েছে। PDF আকারে সেভ করতে "PDF / Print" বাটনে ক্লিক করুন।
+                       আপনার বইটি সম্পূর্ণ হয়েছে। Word অথবা PDF হিসেবে সংরক্ষণ করুন।
+                    </p>
+                  </div>
+                )}
+
+                {status === GenerationState.STOPPED && (
+                  <div className="mt-10 p-5 bg-amber-500/5 border border-amber-500/20 rounded-2xl">
+                    <p className="text-amber-300 text-sm font-black mb-2">Writing Paused</p>
+                    <p className="text-zinc-400 text-xs leading-relaxed">
+                      {book?.chapters.length ?? 0} of {book?.tableOfContents.length ?? 0} chapters are complete. {partialChapter ? `Chapter ${partialChapter.index + 1} has ${partialChapter.content.length.toLocaleString()} characters safely checkpointed; Continue Writing resumes from this saved text.` : 'Your completed chapters are saved. Continue Writing will start at the next unfinished chapter.'}
                     </p>
                   </div>
                 )}
 
                 {status === GenerationState.ERROR && (
                   <div className="mt-10 p-5 bg-red-500/5 border border-red-500/20 rounded-2xl animate-in zoom-in-95 duration-300">
-                    <p className="text-red-400 text-sm font-black mb-2">Generation Stopped</p>
+                    <p className="text-red-400 text-sm font-black mb-2">{status === GenerationState.STOPPED ? 'Writing Paused' : 'Generation Error'}</p>
                     <p className="text-zinc-400 text-xs leading-relaxed mb-4">
-                      {errorMessage || 'An error occurred while generating the book.'}
+                      {errorMessage || 'An error occurred while generating the book.'}{partialChapter ? ` Saved draft: Chapter ${partialChapter.index + 1} · ${partialChapter.content.length.toLocaleString()} characters. Continue Writing resumes from here.` : ''}
                     </p>
-                    <Button onClick={reset} variant="secondary" className="w-full text-xs">
-                      Start Over
+                    <Button onClick={startWriting} variant="primary" className="w-full text-xs">
+                      Continue Writing
                     </Button>
                   </div>
                 )}
@@ -381,7 +729,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
             <div className="flex-1 w-full flex justify-center">
               <div 
                 ref={bookRef}
-                className="book-container bg-[#fefdfa] text-zinc-900 shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm p-12 md:p-24 w-full max-w-[850px] book-font relative transition-all duration-700 min-h-[1000px]"
+                className="book-container bg-[#fffefa] text-zinc-900 shadow-[0_35px_90px_-25px_rgba(0,0,0,0.55)] rounded-sm px-10 py-14 md:px-24 md:py-20 w-full max-w-[850px] book-font relative transition-all duration-700 min-h-[1000px]"
               >
                 {!book && status === GenerationState.GENERATING_TOC && (
                   <div className="flex flex-col items-center justify-center h-[60vh] text-zinc-300">
@@ -394,7 +742,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <div className="flex flex-col items-center justify-center h-[60vh] text-center max-w-md mx-auto">
                     <p className="text-xl font-bold text-zinc-800 mb-3 title-font">Unable to Generate Book</p>
                     <p className="text-sm text-zinc-600 mb-6">{errorMessage || 'An unexpected error occurred. Please try again.'}</p>
-                    <Button onClick={reset} variant="primary">Try Again</Button>
+                    <Button onClick={startWriting} variant="primary">Retry Generation</Button>
                   </div>
                 )}
 
@@ -431,23 +779,45 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
 
                     {/* Chapters */}
                     {book.chapters.map((chapter, idx) => (
-                      <div key={chapter.id} className="page-break pt-24 mb-40 last:mb-0 relative">
-                        <div className="chapter-title-container mb-24 text-center">
+                      <div key={chapter.id} className="page-break pt-16 mb-24 last:mb-0 relative">
+                        <div className="chapter-title-container mb-16 text-center">
                           <p className="text-zinc-400 uppercase tracking-[0.5em] text-[10px] mb-6 font-bold">Chapter {idx + 1}</p>
-                          <h2 className="text-5xl md:text-6xl title-font font-bold leading-tight tracking-tight">{chapter.title}</h2>
+                          <h2 className="text-4xl md:text-5xl title-font font-bold leading-tight tracking-tight">{chapter.title}</h2>
                           <div className="mt-8 flex justify-center">
                              <div className="w-2 h-2 rounded-full bg-zinc-100"></div>
                           </div>
                         </div>
-                        <div className="chapter-body space-y-10 leading-[2.1] text-xl book-font whitespace-pre-wrap">
-                          <div className="first-letter:text-8xl first-letter:font-bold first-letter:float-left first-letter:mr-4 first-letter:mt-3 first-letter:title-font first-letter:text-zinc-900 first-letter:leading-none">
-                            {chapter.content}
-                          </div>
+                        <div className="no-print flex justify-end mb-4">
+                          <button
+                            type="button"
+                            aria-pressed={editingChapterId === chapter.id}
+                            onClick={() => setEditingChapterId((current) => current === chapter.id ? null : chapter.id)}
+                            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-600 shadow-sm transition hover:border-teal-300 hover:text-teal-700"
+                          >
+                            {editingChapterId === chapter.id ? "Preview formatted page" : "Edit source text"}
+                          </button>
                         </div>
+                        <div className="chapter-body book-font">
+                          {editingChapterId === chapter.id ? (
+                            <textarea
+                              aria-label={`Edit chapter ${idx + 1}: ${chapter.title}`}
+                              value={normalizeManuscriptText(chapter.content)}
+                              rows={Math.max(20, Math.min(80, chapter.content.split('\n').length + 2))}
+                              onChange={(event) => setBook((current) => current ? {
+                                ...current,
+                                chapters: current.chapters.map((item) => item.id === chapter.id ? { ...item, content: event.target.value } : item)
+                              } : current)}
+                              className="manuscript-editor w-full min-h-[720px] resize-y bg-transparent border-0 rounded-lg p-2 text-[17px] leading-[1.9] text-zinc-900 book-font whitespace-pre-wrap text-justify focus:outline-none focus:ring-1 focus:ring-indigo-200"
+                            />
+                          ) : (
+                            <MathematicsContentPreview content={normalizeManuscriptText(chapter.content)} />
+                          )}
+                        </div>
+                        <ManuscriptVisuals visuals={chapter.visuals} />
                         
                         {/* On-screen page number for preview */}
                         <div className="no-print mt-24 pt-8 border-t border-zinc-100 text-center text-zinc-300 text-sm italic font-serif">
-                          — {idx + 3} —
+                          — Chapter {idx + 1} —
                         </div>
                       </div>
                     ))}
