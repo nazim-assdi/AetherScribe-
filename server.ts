@@ -234,6 +234,43 @@ const REFERENCE_INTEGRITY_RULES = [
   "Keep references consistent across chapters where possible; do not cite a source merely to make the bibliography look longer."
 ].join("\n- ");
 
+
+const READER_ENGAGEMENT_RULES = [
+  "Write as a gifted human author who respects the reader's intelligence and time. Make the next paragraph feel worth reading; never manipulate, overwhelm, or artificially prolong the book.",
+  "Give the whole book a clear emotional and intellectual promise: a question, tension, mystery, human need, or practical challenge that makes the subject matter meaningful.",
+  "Open with a vivid, specific moment, a surprising but well-supported insight, a relatable dilemma, or a compelling question. Avoid generic openings, empty grand claims, fake statistics, and clickbait.",
+  "Create genuine curiosity by introducing a meaningful question, developing it with evidence or story, and rewarding the reader with a useful answer or insight. Do not leave every section artificially unresolved.",
+  "Use concrete scenes, human stakes, sensory detail, specific examples, and carefully chosen analogies where appropriate. Do not invent real people, events, research, quotations, or personal experiences.",
+  "Vary sentence rhythm and paragraph length naturally. Use clear, graceful language with a distinctive voice; avoid repetitive sentence patterns, robotic transitions, excessive signposting, and formulaic conclusions.",
+  "Make every paragraph earn its place: reveal something, clarify an idea, deepen a character, move an argument forward, create atmosphere, or help the reader apply a lesson.",
+  "Build chapters with a purposeful beginning, satisfying progression, and an ending that lands emotionally or intellectually. When useful, leave a natural question or forward-looking connection that invites the next chapter without cheap cliffhangers.",
+  "Let depth and pacing fit the subject. Do not turn serious academic or practical material into melodrama; do not turn fiction into a lecture.",
+  "Use memorable lines sparingly and let them arise from the idea itself. Avoid decorative metaphors that obscure meaning or repeat the same point in prettier words.",
+  "Preserve reader trust: distinguish fact from interpretation, show uncertainty honestly, and never exaggerate what the book can prove or promise.",
+  "Revise mentally before responding: remove filler, repeated ideas, predictable AI phrases, overlong introductions, weak transitions, and endings that merely repeat the chapter title."
+].join("\n- ");
+
+const FULL_BOOK_CRAFT_RULES = [
+  "Make the book feel like one thoughtfully composed journey, not a collection of unrelated AI essays. Each chapter must develop the central promise and add something new.",
+  "The opening chapter should make the reader care about the subject before explaining its full framework. Establish why the question matters and what understanding may change.",
+  "For fiction: begin scenes as late as practical, ground the reader in place and point of view, give characters desires and obstacles, use dialogue with subtext, and let choices create consequences. Avoid exposition dumps, cardboard characters, repetitive conflict, and forced cliffhangers.",
+  "For narrative nonfiction: use a truthful narrative thread, verified cases, and clear context. Never invent a composite case and present it as real; label hypothetical illustrations plainly.",
+  "For instructional nonfiction: make difficult ideas approachable through a concrete question, simple explanation, worked example, common mistake, and useful takeaway. Keep the prose engaging without burying the teaching.",
+  "Build variety across chapters: alternate explanation, story, example, evidence, reflection, and application when the subject supports it. Do not repeat the same chapter template mechanically.",
+  "End chapters with a meaningful discovery, consequence, decision, image, or question that feels earned. The next chapter should deepen or transform the reader's understanding.",
+  "Make the final chapter feel like a genuine destination: bring the book's central question to a satisfying resolution and leave the reader with a memorable way to carry the ideas forward."
+].join("\n- ");
+
+const BOOK_INSIGHTS_READER_INVITATION_RULES = [
+  "Make this guide enjoyable and memorable in its own right, but do not make it a substitute for the original book or claim to capture every nuance.",
+  "Select the strongest ideas rather than compressing every chapter into a mechanical list. Explain each idea through a clear mini-arc: a hook, the core insight, a simple example, and a real-life implication.",
+  "Preserve the author's argument and nuance. Do not turn a complex book into generic motivational advice or attribute your own examples and interpretations to the author.",
+  "Use original phrasing. Do not imitate the author's distinctive style or reproduce expressive passages, signature metaphors, or long quotations.",
+  "Include a section such as 'What the full book gives you beyond this guide' that honestly explains what an overview cannot convey: full reasoning, evidence, narrative experience, subtleties, and development of ideas.",
+  "End with a warm, specific invitation explaining what kind of reader may enjoy the full book and what to notice while reading it. Never use pressure, shame, or false urgency.",
+  "Do not reveal fabricated twists, chapter events, or page-specific details. For fiction, avoid major spoilers unless the user explicitly asks for them."
+].join("\n- ");
+
 function normalizeChapterCount(raw: unknown): number {
   const parsed = typeof raw === "number" ? raw : Number(raw);
   if (Number.isFinite(parsed)) {
@@ -289,7 +326,12 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
     - For fiction, use a coherent narrative arc instead of imposing a textbook sequence.
-    - Never create a chapter solely to inflate the chapter count.
+    - Never create a chapter solely to inflate the chapter count.    - Make every chapter title specific, evocative, and intriguing without becoming clickbait or hiding what the chapter is about.
+    - Design a strong opening that earns attention, a middle that progressively rewards curiosity, and an ending that creates a natural desire to continue.
+    - Vary chapter shapes and pacing so the book feels authored, not generated from a repetitive template.
+    - Give the book a clear central question or promise and let the table of contents show a satisfying journey toward it.
+    - Apply these reader-engagement principles:
+    - ${READER_ENGAGEMENT_RULES}
 
     Tasks:
     1. Detect the primary language of the input (Bengali, English, etc.).
@@ -378,6 +420,12 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Writing Tone: ${tone} (maintain this voice consistently throughout the chapter)
   - Target Audience: ${targetAudience} (calibrate vocabulary, pacing, and depth accordingly)
   ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
+
+  Reader Engagement & Literary Craft:
+  - Apply these principles throughout the chapter:
+  - ${READER_ENGAGEMENT_RULES}
+  - Full-book craft rules:
+  - ${FULL_BOOK_CRAFT_RULES}
 
   Learning Design:
   - Selected Learning Framework: ${learningMode}
@@ -546,6 +594,9 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       "- Do not reproduce long or distinctive passages. Summarize and explain in original language.\n" +
       "- Separate the author's central argument from your interpretation. State limitations fairly.\n" +
       "- Never create fake citations, ISBNs, DOIs, publisher details, or URLs. Include sources only when confidently known; otherwise say bibliographic verification is needed.\n" +
+      "- Protect the original work's identity: do not mix plot, claims, or examples from another book with a similar title.\n" +
+      "\nREADER ENGAGEMENT AND RESPECT FOR THE ORIGINAL BOOK:\n" +
+      BOOK_INSIGHTS_READER_INVITATION_RULES + "\n" +
       "\nTEACHING METHOD:\n" +
       "- Start with a compelling but honest hook. State the central message in one simple sentence, then unpack it with a familiar analogy.\n" +
       "- Explain 5–8 important ideas one by one. For each: plain meaning, why it matters, a relatable example, and how to apply it.\n" +
