@@ -408,8 +408,9 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const tableOfContents = Array.isArray(parsed.tableOfContents)
       ? parsed.tableOfContents.filter((title) => typeof title === "string" && title.trim()).map((title) => title.trim()).slice(0, chapterCount)
       : [];
-    if (tableOfContents.length !== chapterCount) {
-      res.status(502).json({ error: "The outline did not contain the requested number of chapters. Please try generating it again." });
+    const uniqueTitles = new Set(tableOfContents.map((title) => title.toLocaleLowerCase()));
+    if (tableOfContents.length !== chapterCount || uniqueTitles.size !== chapterCount) {
+      res.status(502).json({ error: "The outline did not contain the requested number of distinct chapters. Please try generating it again." });
       return;
     }
     const cleanText = (value: unknown, limit: number) => typeof value === "string" ? value.trim().slice(0, limit) : "";
