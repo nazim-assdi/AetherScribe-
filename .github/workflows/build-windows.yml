@@ -1,0 +1,54 @@
+name: Build AetherScribe Windows Installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "App.tsx"
+      - "server.ts"
+      - "services/**"
+      - "components/**"
+      - "types.ts"
+      - "index.html"
+      - "index.tsx"
+      - "vite.config.ts"
+      - "package.json"
+      - "electron/**"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    name: Build Windows x64 NSIS installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package.json
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build Windows installer
+        run: npm run build:desktop
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherScribe-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30
