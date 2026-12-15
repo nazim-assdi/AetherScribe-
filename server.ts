@@ -387,6 +387,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const rawChapterTitle = req.body?.chapterTitle;
     const rawLanguage = req.body?.language;
     const rawPrevSummary = req.body?.prevSummary;
+    const rawChapterContext = req.body?.chapterContext;
 
     if (typeof rawBookTitle !== "string" || !rawBookTitle.trim()) {
       res.status(400).json({ error: "A valid bookTitle is required." });
@@ -411,6 +412,28 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const mathMode = normalizeMathMode(req.body?.mathMode);
     const learningMode = normalizeLearningMode(req.body?.learningMode);
     const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
+    const chapterContext =
+      typeof rawChapterContext === "object" && rawChapterContext !== null
+        ? (rawChapterContext as Record<string, unknown>)
+        : {};
+    const bookGenre =
+      typeof chapterContext.genre === "string" ? chapterContext.genre.trim().slice(0, 160) : "";
+    const chapterNumber =
+      typeof chapterContext.chapterNumber === "number" && Number.isInteger(chapterContext.chapterNumber) && chapterContext.chapterNumber > 0
+        ? chapterContext.chapterNumber
+        : null;
+    const totalChapters =
+      typeof chapterContext.totalChapters === "number" && Number.isInteger(chapterContext.totalChapters) && chapterContext.totalChapters > 0
+        ? chapterContext.totalChapters
+        : null;
+    const nextChapterTitle =
+      typeof chapterContext.nextChapterTitle === "string" ? chapterContext.nextChapterTitle.trim().slice(0, 300) : "";
+    const chapterPositionInstruction =
+      chapterNumber === 1
+        ? "This is the opening chapter. Begin the reader's journey with a compelling, specific entry point and establish the central promise without spending pages on generic preamble."
+        : chapterNumber !== null && totalChapters !== null && chapterNumber >= totalChapters
+          ? "This is the final chapter. Bring the book's central promise and main threads to a satisfying, earned resolution. Do not manufacture a cliffhanger or merely repeat earlier chapters."
+          : "This is a middle chapter. Continue naturally from the previous chapter's ideas; do not restart the book, repeat the introduction, or re-explain what the reader already understands.";
 
     const prompt = `Write a professional, human-sounding literary chapter for the book "${bookTitle}".
   Chapter Title: "${chapterTitle}"
@@ -419,6 +442,10 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   Editorial Brief:
   - Writing Tone: ${tone} (maintain this voice consistently throughout the chapter)
   - Target Audience: ${targetAudience} (calibrate vocabulary, pacing, and depth accordingly)
+  - Book genre or category: ${bookGenre || "Infer carefully from the subject and outline"}
+  - Chapter position: ${chapterNumber !== null && totalChapters !== null ? `${chapterNumber} of ${totalChapters}` : "Not supplied"}
+  - Chapter-specific direction: ${chapterPositionInstruction}
+  ${nextChapterTitle ? `- The next chapter is "${nextChapterTitle}". Create a natural bridge only when it serves the reader; do not summarize or spoil it.` : ""}
   ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
   Reader Engagement & Literary Craft:
