@@ -186,6 +186,54 @@ const UNIVERSAL_MATH_RULES = [
   "Use the book's language for explanations while keeping standard mathematical symbols and notation recognizable.",
 ].join("\n- ");
 
+type LearningMode = "one-pass" | "deep-dive" | "narrative";
+type ReferenceStyle = "balanced" | "academic" | "beginner";
+
+function normalizeLearningMode(raw: unknown): LearningMode {
+  const allowed: LearningMode[] = ["one-pass", "deep-dive", "narrative"];
+  return typeof raw === "string" && allowed.includes(raw as LearningMode) ? raw as LearningMode : "one-pass";
+}
+
+function normalizeReferenceStyle(raw: unknown): ReferenceStyle {
+  const allowed: ReferenceStyle[] = ["balanced", "academic", "beginner"];
+  return typeof raw === "string" && allowed.includes(raw as ReferenceStyle) ? raw as ReferenceStyle : "balanced";
+}
+
+const LEARNING_MODE_INSTRUCTIONS: Record<LearningMode, string> = {
+  "one-pass": "Design for first-read comprehension and long-term recall, without promising that one reading guarantees mastery. Move from familiar to unfamiliar, simple to complex, concrete to abstract. Explain one central idea at a time; use plain language, a relatable analogy, a worked example, a common-mistake warning, a brief recap, retrieval questions, and a practical application. Keep prose focused and remove filler.",
+  "deep-dive": "Build deep conceptual understanding. Explain why ideas work, assumptions, evidence, derivations, edge cases, counterexamples, limitations, and connections to earlier and later concepts. Include examples and checks for understanding without sacrificing clarity.",
+  narrative: "Teach through a coherent narrative. Use realistic situations, case studies, memorable examples, and cause-and-effect storytelling. After each major story or case, explicitly extract the principle and show how readers can apply it elsewhere."
+};
+
+const REFERENCE_STYLE_INSTRUCTIONS: Record<ReferenceStyle, string> = {
+  balanced: "Use a balanced set of authoritative books, peer-reviewed research, and trusted institutional sources. Add numbered in-text citation markers such as [1] beside factual claims and a concise References section at the end of the chapter.",
+  academic: "Prioritize original research, primary sources, scholarly books, peer-reviewed papers, official standards, and reputable institutions. Use consistent numbered in-text citations and complete bibliographic records, but include publication details only when confidently known. Distinguish a primary source from a review or secondary source.",
+  beginner: "Keep citations unobtrusive. Cite important non-obvious factual claims, then provide a short Further Reading list with accessible, reputable books and institutional resources. Explain briefly what each source helps the reader learn."
+};
+
+const UNIVERSAL_LEARNING_RULES = [
+  "Write for understanding, not length. Never pad a chapter with repeated explanations, generic introductions, or empty motivational language.",
+  "Start instructional chapters with a clear promise: what the reader will understand or be able to do by the end. Briefly activate only the prerequisite knowledge actually needed.",
+  "Explain jargon in everyday language before relying on it. Introduce one new concept at a time, connect it to what the reader already knows, and make every transition explicit.",
+  "Use a concrete example or analogy before or immediately after an abstract explanation when it genuinely helps. Explain where an analogy stops matching reality.",
+  "Show the reasoning behind important claims. Separate established facts, interpretations, examples, and opinions; state limitations and uncertainty honestly.",
+  "Use descriptive section headings, short focused paragraphs, and lists only when they make relationships clearer. Avoid overly long blocks of prose.",
+  "For each important skill or concept, include a worked example, explain why each step is taken, and show a common mistake with its correction.",
+  "End instructional chapters with a concise key-idea recap; 3–5 active-recall questions; a clearly separated answer key; and one realistic application exercise. Questions must test understanding, not merely repeat wording.",
+  "Use memory aids only when accurate and natural. Prefer meaningful patterns and simple mental models over forced acronyms.",
+  "Do not claim that a reader is guaranteed to master a subject after one reading. Design the material to make a first reading unusually clear and memorable.",
+  "For fiction and primarily narrative books, do not force lesson objectives, quizzes, or textbook boxes into the story. Protect plot clarity, motivations, character continuity, emotional impact, and natural pacing; add a context note or glossary only when useful."
+].join("\n- ");
+
+const REFERENCE_INTEGRITY_RULES = [
+  "Never fabricate a source, author, title, publisher, publication year, journal, volume, issue, page range, DOI, ISBN, quotation, or URL.",
+  "Never attach a citation marker to a claim unless the named source is genuinely relevant to that claim. Put markers immediately after the supported claim.",
+  "Prefer traceable primary sources and reliable publishers or institutions. Avoid low-quality content farms and unattributed claims.",
+  "If bibliographic details cannot be recalled with confidence, provide only the details known and label the entry 'details require verification'. Do not fill gaps by guessing.",
+  "Use direct quotations sparingly; paraphrase accurately and identify the source. Do not invent quotations or page references.",
+  "Keep references consistent across chapters where possible; do not cite a source merely to make the bibliography look longer."
+].join("\n- ");
+
 function normalizeChapterCount(raw: unknown): number {
   const parsed = typeof raw === "number" ? raw : Number(raw);
   if (Number.isFinite(parsed)) {
@@ -215,6 +263,8 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
     const mathMode = normalizeMathMode(req.body?.mathMode);
+    const learningMode = normalizeLearningMode(req.body?.learningMode);
+    const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
     const ai = getGeminiClient();
 
     const response = await withRetry(() =>
@@ -228,7 +278,18 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Exact Chapter Count: ${chapterCount} chapters
     - Math & Equation Mode: ${mathMode}
     - Math outline policy: ${MATH_MODE_INSTRUCTIONS[mathMode]}
+    - Learning Framework: ${learningMode}
+    - Learning design: ${LEARNING_MODE_INSTRUCTIONS[learningMode]}
+    - Reference Style: ${referenceStyle}
+    - Reference policy: ${REFERENCE_STYLE_INSTRUCTIONS[referenceStyle]}
     ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
+
+    Structural quality rules:
+    - For instructional or nonfiction books, arrange chapters as a progressive course: foundations and prerequisites first, then core concepts, guided applications, advanced connections, and independent use.
+    - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
+    - Build a clear dependency between chapters so each chapter prepares the reader for the next.
+    - For fiction, use a coherent narrative arc instead of imposing a textbook sequence.
+    - Never create a chapter solely to inflate the chapter count.
 
     Tasks:
     1. Detect the primary language of the input (Bengali, English, etc.).
@@ -306,6 +367,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
     const mathMode = normalizeMathMode(req.body?.mathMode);
+    const learningMode = normalizeLearningMode(req.body?.learningMode);
+    const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
 
     const prompt = `Write a professional, human-sounding literary chapter for the book "${bookTitle}".
   Chapter Title: "${chapterTitle}"
@@ -316,11 +379,32 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Target Audience: ${targetAudience} (calibrate vocabulary, pacing, and depth accordingly)
   ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
+  Learning Design:
+  - Selected Learning Framework: ${learningMode}
+  - Framework instructions: ${LEARNING_MODE_INSTRUCTIONS[learningMode]}
+  - Universal learning rules:
+  - ${UNIVERSAL_LEARNING_RULES}
+
+  References & Evidence:
+  - Selected Reference Style: ${referenceStyle}
+  - Reference instructions: ${REFERENCE_STYLE_INSTRUCTIONS[referenceStyle]}
+  - Citation integrity rules:
+  - ${REFERENCE_INTEGRITY_RULES}
+
   Mathematical Accuracy & Presentation:
   - Selected Math Mode: ${mathMode}
   - Mode instructions: ${MATH_MODE_INSTRUCTIONS[mathMode]}
   - Universal rules:
   - ${UNIVERSAL_MATH_RULES}
+
+  Manuscript Structure and Formatting:
+  - Use clear Markdown-style headings: ## for major sections and ### for short subsections. Do not put every paragraph under a heading.
+  - Keep paragraphs focused, normally 2–5 sentences. Use bullets or numbered steps only when they improve scanning or following a procedure.
+  - Mark a central takeaway with a concise heading such as "Key Idea" or its natural equivalent in the chapter language.
+  - Put worked examples, practice questions, and their answer key in clearly separated sections.
+  - End nonfiction or instructional chapters with "Quick Recap", "Check Your Understanding", "Answer Key", and "Apply It" (translate headings naturally into the book language). Keep the answer key after all questions so readers can try first.
+  - Add a chapter-level "References" or "Further Reading" section when relevant. Use numbered markers [1], [2] in the body and matching entries at the end. If no reliable source can be named, do not invent one; state that source verification is needed.
+  - Keep section labels and explanations in the detected book language. Keep common technical terms in English only when translation would reduce clarity.
 
   Critical Writing Rules:
   - DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".
