@@ -324,7 +324,7 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
           <section aria-labelledby="reference-section-label">
             <div className="mb-3">
               <h3 id="reference-section-label" className="text-sm font-semibold text-zinc-100">References & Citations</h3>
-              <p className="text-xs text-zinc-400 mt-0.5">Choose source depth and citation style. Invented books, authors, page numbers, DOIs, or URLs are not allowed.</p>
+              <p className="text-xs text-zinc-400 mt-0.5">Choose source depth and citation style. The model does not live-check sources, so verify bibliographic details before formal publication.</p>
             </div>
             <div className="space-y-2">
               {REFERENCE_STYLE_OPTIONS.map((option) => {
