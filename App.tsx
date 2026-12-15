@@ -139,7 +139,7 @@ const App: React.FC = () => {
         setCurrentGeneratingChapter('Understanding the book');
         setBook({
           title: topic.trim(),
-          author: 'AetherScribe',
+          author: 'Identifying author…',
           genre: 'Book Insights',
           tableOfContents: ['The Book in One Minute', 'Central Message', 'Key Ideas', 'Practical Action Plan'],
           chapters: [],
@@ -489,11 +489,16 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
               <span aria-hidden="true">·</span>
               <span>Audience: <span className="text-zinc-200 font-medium">{bookConfig.targetAudience}</span></span>
               <span aria-hidden="true">·</span>
-              <span><span className="text-zinc-200 font-medium">{bookConfig.chapterCount}</span> Chapters</span>
-              <span aria-hidden="true">·</span>
+              {creationMode === 'full-book' && (
+                <>
+                  <span><span className="text-zinc-200 font-medium">{bookConfig.chapterCount}</span> Chapters</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Math: <span className="text-zinc-200 font-medium">{MATH_MODE_LABELS[bookConfig.mathMode]}</span></span>
+                </>
+              )}
               <span>Learn: <span className="text-zinc-200 font-medium">{LEARNING_MODE_LABELS[bookConfig.learningMode]}</span></span>
               <span aria-hidden="true">·</span>
-              <span>Math: <span className="text-zinc-200 font-medium">{MATH_MODE_LABELS[bookConfig.mathMode]}</span></span>
+              <span>Sources: <span className="text-zinc-200 font-medium">{REFERENCE_STYLE_LABELS[bookConfig.referenceStyle]}</span></span>
               <span aria-hidden="true">·</span>
               <button
                 type="button"
