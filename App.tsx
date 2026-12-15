@@ -5,6 +5,16 @@ import { generateBookStructure, generateBookInsights, generateChapterContent } f
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 
+declare global {
+  interface Window {
+    aetherDesktop?: {
+      getApiKeyStatus: () => Promise<{ configured: boolean }>;
+      saveApiKey: (apiKey: string) => Promise<{ configured: boolean }>;
+      clearApiKey: () => Promise<{ configured: boolean }>;
+    };
+  }
+}
+
 const MATH_MODE_LABELS: Record<BookConfig['mathMode'], string> = {
   automatic: 'Automatic',
   'step-by-step': 'Step by Step',
@@ -154,6 +164,11 @@ const App: React.FC = () => {
   const [readerWidth, setReaderWidth] = useState<'comfortable' | 'wide'>('comfortable');
   const [bookConfig, setBookConfig] = useState<BookConfig>(savedWorkspace?.bookConfig ?? savedWorkspace?.book.config ?? DEFAULT_BOOK_CONFIG);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
+  const [isApiKeyOpen, setIsApiKeyOpen] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
+  const [apiKeyBusy, setApiKeyBusy] = useState(false);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
@@ -163,6 +178,12 @@ const App: React.FC = () => {
     book.chapters.length < book.tableOfContents.length);
   const manuscriptWordCount = book?.chapters.reduce((total, chapter) =>
     total + (chapter.content.match(/\\S+/g)?.length ?? 0), 0) ?? 0;
+
+  useEffect(() => {
+    window.aetherDesktop?.getApiKeyStatus()
+      .then(({ configured }) => setApiKeyConfigured(configured))
+      .catch(() => setApiKeyConfigured(false));
+  }, []);
 
   useEffect(() => {
     if (!book) {
@@ -206,6 +227,38 @@ const App: React.FC = () => {
   const cancelChapterEdit = () => {
     setEditingChapterId(null);
     setChapterDraft('');
+  };
+
+  const saveDesktopApiKey = async () => {
+    if (!window.aetherDesktop) return;
+    setApiKeyBusy(true);
+    setApiKeyError(null);
+    try {
+      const result = await window.aetherDesktop.saveApiKey(apiKeyDraft);
+      setApiKeyConfigured(result.configured);
+      setApiKeyDraft('');
+      setApiKeyOpen(false);
+    } catch (error) {
+      setApiKeyError(error instanceof Error ? error.message : 'Unable to save the API key securely.');
+    } finally {
+      setApiKeyBusy(false);
+    }
+  };
+
+  const clearDesktopApiKey = async () => {
+    if (!window.aetherDesktop) return;
+    setApiKeyBusy(true);
+    setApiKeyError(null);
+    try {
+      await window.aetherDesktop.clearApiKey();
+      setApiKeyConfigured(false);
+      setApiKeyDraft('');
+      setApiKeyOpen(false);
+    } catch (error) {
+      setApiKeyError(error instanceof Error ? error.message : 'Unable to remove the saved API key.');
+    } finally {
+      setApiKeyBusy(false);
+    }
   };
 
   const startWriting = async () => {
@@ -526,6 +579,33 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         </div>
       )}
 
+      {isApiKeyOpen && window.aetherDesktop && (
+        <div className="no-print fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !apiKeyBusy) setIsApiKeyOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="api-key-title" className="w-full max-w-md rounded-3xl border border-zinc-700 bg-zinc-900 p-7 shadow-2xl">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.24em] text-indigo-400">Desktop security</p>
+                <h2 id="api-key-title" className="text-xl font-bold text-zinc-100">Gemini API Key</h2>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-400">AetherScribe uses Gemini to create books and insights. Your key is encrypted with Windows secure storage and stays on this computer.</p>
+              </div>
+              <button type="button" onClick={() => setIsApiKeyOpen(false)} disabled={apiKeyBusy} aria-label="Close API key settings" className="rounded-lg px-3 py-2 text-zinc-400 hover:bg-zinc-800 hover:text-white">✕</button>
+            </div>
+            <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs text-zinc-400">
+              {apiKeyConfigured ? 'A Gemini API key is saved securely on this device.' : 'No API key is saved yet. Add one to enable book generation.'}
+            </div>
+            <label htmlFor="gemini-api-key" className="mb-2 block text-xs font-semibold text-zinc-300">New Gemini API key</label>
+            <input id="gemini-api-key" type="password" autoComplete="off" value={apiKeyDraft} onChange={(event) => setApiKeyDraft(event.target.value)} placeholder="Paste your Gemini API key" className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-zinc-100 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
+            {apiKeyError && <p role="alert" className="mt-3 text-xs text-red-400">{apiKeyError}</p>}
+            <p className="mt-3 text-xs text-zinc-500">Create or manage your key in <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-indigo-400 underline underline-offset-2">Google AI Studio</a>.</p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              {apiKeyConfigured && <button type="button" onClick={clearDesktopApiKey} disabled={apiKeyBusy} className="mr-auto rounded-xl border border-red-500/30 px-4 py-2.5 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50">Remove key</button>}
+              <button type="button" onClick={() => setIsApiKeyOpen(false)} disabled={apiKeyBusy} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800 disabled:opacity-50">Cancel</button>
+              <button type="button" onClick={saveDesktopApiKey} disabled={apiKeyBusy || apiKeyDraft.trim().length < 20} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{apiKeyBusy ? 'Saving…' : 'Save securely'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* Top Header / Navigation */}
       <nav className="no-print bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between sticky top-0 z-50 shadow-md">
         <div className="flex items-center gap-3 cursor-pointer group" onClick={reset}>
@@ -541,6 +621,11 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         </div>
         
         <div className="flex items-center gap-4">
+          {window.aetherDesktop && (
+            <Button onClick={() => { setApiKeyError(null); setIsApiKeyOpen(true); }} variant="secondary" className="whitespace-nowrap">
+              {apiKeyConfigured ? 'API Key' : 'Set API Key'}
+            </Button>
+          )}
           {(status === GenerationState.COMPLETED || status === GenerationState.GENERATING_CONTENT || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
