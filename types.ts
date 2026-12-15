@@ -26,6 +26,14 @@ export const DEFAULT_BOOK_CONFIG: BookConfig = {
   pageMargin: 'standard',
 };
 
+export interface ChapterPlan {
+  title: string;
+  purpose: string;
+  keyQuestion: string;
+  readerTransformation: string;
+  continuityNote: string;
+}
+
 export interface Chapter {
   id: string;
   title: string;
@@ -37,6 +45,10 @@ export interface Book {
   title: string;
   author: string;
   genre: string;
+  subtitle?: string;
+  bookPromise?: string;
+  centralQuestion?: string;
+  chapterPlans?: ChapterPlan[];
   tableOfContents: string[];
   chapters: Chapter[];
   config?: BookConfig;
