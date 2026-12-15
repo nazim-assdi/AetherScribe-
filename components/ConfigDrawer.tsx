@@ -73,6 +73,24 @@ const MATH_MODE_OPTIONS: { value: BookConfig['mathMode']; label: string; descrip
   },
 ];
 
+const LEARNING_MODE_OPTIONS: { value: BookConfig['learningMode']; label: string; description: string }[] = [
+  { value: 'one-pass', label: 'One-Pass Mastery', description: 'Build from simple to advanced with examples, memory cues, recall questions, and practical application.' },
+  { value: 'deep-dive', label: 'Deep Understanding', description: 'Explore principles, reasoning, evidence, edge cases, and deeper connections in detail.' },
+  { value: 'narrative', label: 'Story-Led Learning', description: 'Teach through clear stories, relatable situations, case studies, and memorable examples.' },
+];
+
+const REFERENCE_STYLE_OPTIONS: { value: BookConfig['referenceStyle']; label: string; description: string }[] = [
+  { value: 'balanced', label: 'Balanced References', description: 'Reliable books, research, and trusted institutions with readable in-text citations.' },
+  { value: 'academic', label: 'Academic', description: 'Prioritize primary research and scholarly sources; use consistent numbered citations and full bibliographic details when known.' },
+  { value: 'beginner', label: 'Beginner-Friendly', description: 'Keep citations light and add a short, accessible further-reading list.' },
+];
+
+const PAGE_MARGIN_OPTIONS: { value: BookConfig['pageMargin']; label: string; detail: string }[] = [
+  { value: 'compact', label: 'Compact', detail: 'More text per page' },
+  { value: 'standard', label: 'Standard', detail: 'Balanced reading space' },
+  { value: 'wide', label: 'Wide', detail: 'Roomier page edges' },
+];
+
 const MIN_CHAPTERS = 3;
 const MAX_CHAPTERS = 12;
 
@@ -236,6 +254,32 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
 
           <div className="border-t border-zinc-800" />
 
+          {/* Learning Framework */}
+          <section aria-labelledby="learning-section-label">
+            <div className="mb-3">
+              <h3 id="learning-section-label" className="text-sm font-semibold text-zinc-100">Learning Framework</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">Designed to make ideas easier to understand, remember, and apply after one focused read.</p>
+            </div>
+            <div className="space-y-2">
+              {LEARNING_MODE_OPTIONS.map((option) => {
+                const isSelected = (config.learningMode ?? 'one-pass') === option.value;
+                return (
+                  <button key={option.value} type="button"
+                    onClick={() => onChange({ ...config, learningMode: option.value })}
+                    aria-pressed={isSelected}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isSelected ? 'bg-indigo-600/15 border-indigo-500 text-zinc-100' : 'bg-zinc-950/40 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800/40'
+                    }`}>
+                    <div className="text-sm font-semibold">{option.label}</div>
+                    <p className="text-xs text-zinc-400 mt-1 leading-snug">{option.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <div className="border-t border-zinc-800" />
+
           {/* Math Rules */}
           <section aria-labelledby="math-section-label">
             <div className="mb-3">
@@ -272,6 +316,58 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
             <p className="text-[11px] text-zinc-500 mt-3 leading-relaxed">
               Equations use readable text and standard symbols in the current preview and print layout; raw LaTeX is avoided.
             </p>
+          </section>
+
+          <div className="border-t border-zinc-800" />
+
+          {/* Reference Style */}
+          <section aria-labelledby="reference-section-label">
+            <div className="mb-3">
+              <h3 id="reference-section-label" className="text-sm font-semibold text-zinc-100">References & Citations</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">Choose source depth and citation style. Invented books, authors, page numbers, DOIs, or URLs are not allowed.</p>
+            </div>
+            <div className="space-y-2">
+              {REFERENCE_STYLE_OPTIONS.map((option) => {
+                const isSelected = (config.referenceStyle ?? 'balanced') === option.value;
+                return (
+                  <button key={option.value} type="button"
+                    onClick={() => onChange({ ...config, referenceStyle: option.value })}
+                    aria-pressed={isSelected}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isSelected ? 'bg-indigo-600/15 border-indigo-500 text-zinc-100' : 'bg-zinc-950/40 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800/40'
+                    }`}>
+                    <div className="text-sm font-semibold">{option.label}</div>
+                    <p className="text-xs text-zinc-400 mt-1 leading-snug">{option.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <div className="border-t border-zinc-800" />
+
+          {/* Page Layout */}
+          <section aria-labelledby="page-margin-section-label">
+            <div className="mb-3">
+              <h3 id="page-margin-section-label" className="text-sm font-semibold text-zinc-100">Page Layout & Margins</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">Controls manuscript preview spacing and A4 print margins.</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {PAGE_MARGIN_OPTIONS.map((option) => {
+                const isSelected = (config.pageMargin ?? 'standard') === option.value;
+                return (
+                  <button key={option.value} type="button"
+                    onClick={() => onChange({ ...config, pageMargin: option.value })}
+                    aria-pressed={isSelected}
+                    className={`rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isSelected ? 'bg-indigo-600/15 border-indigo-500 text-zinc-100' : 'bg-zinc-950/40 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    }`}>
+                    <div className="text-sm font-semibold">{option.label}</div>
+                    <p className="text-[10px] text-zinc-400 mt-1 leading-snug">{option.detail}</p>
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
           <div className="border-t border-zinc-800" />
