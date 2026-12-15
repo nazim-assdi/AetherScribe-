@@ -237,7 +237,7 @@ const App: React.FC = () => {
       const result = await window.aetherDesktop.saveApiKey(apiKeyDraft);
       setApiKeyConfigured(result.configured);
       setApiKeyDraft('');
-      setApiKeyOpen(false);
+      setIsApiKeyOpen(false);
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : 'Unable to save the API key securely.');
     } finally {
@@ -253,7 +253,7 @@ const App: React.FC = () => {
       await window.aetherDesktop.clearApiKey();
       setApiKeyConfigured(false);
       setApiKeyDraft('');
-      setApiKeyOpen(false);
+      setIsApiKeyOpen(false);
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : 'Unable to remove the saved API key.');
     } finally {
