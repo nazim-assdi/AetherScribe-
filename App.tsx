@@ -196,8 +196,10 @@ const App: React.FC = () => {
       let prevSummary = '';
       const completedChapters: Chapter[] = [];
 
-      for (const chapterTitle of structure.tableOfContents) {
+      for (let chapterIndex = 0; chapterIndex < structure.tableOfContents.length; chapterIndex += 1) {
         if (stopWritingRef.current) break;
+        const chapterTitle = structure.tableOfContents[chapterIndex];
+        const nextChapterTitle = structure.tableOfContents[chapterIndex + 1];
 
         setCurrentGeneratingChapter(chapterTitle);
         setLiveChapterContent('');
@@ -208,7 +210,13 @@ const App: React.FC = () => {
           prevSummary,
           activeConfig,
           controller.signal,
-          (partial) => setLiveChapterContent(partial)
+          (partial) => setLiveChapterContent(partial),
+          {
+            genre: structure.genre,
+            chapterNumber: chapterIndex + 1,
+            totalChapters: structure.tableOfContents.length,
+            nextChapterTitle,
+          }
         );
 
         if (stopWritingRef.current) break;
@@ -434,12 +442,12 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
             <div className="mb-10">
               <p className="text-xs font-bold uppercase tracking-[0.28em] text-indigo-400 mb-4">A smarter way to read and write</p>
               <h2 className="text-5xl md:text-6xl font-black mb-6 title-font leading-[1.08] text-zinc-100 text-balance">
-                {creationMode === 'full-book' ? 'Turn ideas into a book worth keeping.' : 'Understand the books that stay with you.'}
+                {creationMode === 'full-book' ? 'Write a book readers want to stay with.' : 'Find the ideas that make a book unforgettable.'}
               </h2>
               <p className="text-zinc-400 text-lg md:text-xl leading-relaxed max-w-2xl mx-auto">
                 {creationMode === 'full-book'
-                  ? 'Create a complete, beautifully structured book with clear explanations, practical learning, mathematics, and trusted references.'
-                  : 'Enter a book title and discover its central message, most valuable ideas, memorable examples, and practical lessons in clear, engaging language.'}
+                  ? 'From the first page to the final thought, shape a complete reading experience with narrative flow, clear teaching, examples, mathematics, and carefully handled references.'
+                  : 'Enter a title and explore the book’s central message, most memorable ideas, simple examples, and real-life value—then discover why the full work may be worth reading.'}
               </p>
             </div>
 
@@ -461,7 +469,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   </span>
                 </div>
                 <h3 className="text-lg font-bold text-zinc-100 mb-2">Full Book</h3>
-                <p className="text-sm text-zinc-400 leading-relaxed">একটি সম্পূর্ণ বই—অধ্যায়, সহজ ব্যাখ্যা, উদাহরণ, অনুশীলন, গণিতের নিয়ম ও তথ্যসূত্রসহ।</p>
+                <p className="text-sm text-zinc-400 leading-relaxed">প্রথম পৃষ্ঠা থেকে শেষ ভাবনা পর্যন্ত—আকর্ষণীয় ভাষা, ধারাবাহিক অধ্যায়, সহজ ব্যাখ্যা, উদাহরণ ও পেশাদার পৃষ্ঠা বিন্যাসে একটি পূর্ণাঙ্গ বই।</p>
               </button>
 
               <button
@@ -481,7 +489,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   </span>
                 </div>
                 <h3 className="text-lg font-bold text-zinc-100 mb-2">Book Insights</h3>
-                <p className="text-sm text-zinc-400 leading-relaxed">বইয়ের নাম লিখুন—মূল বক্তব্য, গুরুত্বপূর্ণ শিক্ষা, সহজ উদাহরণ ও বাস্তব প্রয়োগ জানুন।</p>
+                <p className="text-sm text-zinc-400 leading-relaxed">বইয়ের নাম লিখুন—তার সবচেয়ে মূল্যবান ধারণাগুলো বুঝুন, মনে রাখুন, কাজে লাগান এবং পুরো বইটি পড়ার আগ্রহ খুঁজে নিন।</p>
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 mb-12 tabular-nums">
