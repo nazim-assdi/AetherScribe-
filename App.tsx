@@ -167,7 +167,8 @@ const App: React.FC = () => {
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [showEditorialStudio, setShowEditorialStudio] = useState(false);
   const [editorialInitialPassage, setEditorialInitialPassage] = useState('');
-  const [isApiKeyOpen, setIsApiKeyOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const projectFileInputRef = useRef<HTMLInputElement>(null);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [apiKeyBusy, setApiKeyBusy] = useState(false);
@@ -210,6 +211,60 @@ const App: React.FC = () => {
     }
   }, [book, topic, creationMode, language, bookConfig]);
 
+  const saveProjectFile = () => {
+    if (!book) return;
+    const project = {
+      format: "aetherscribe-project",
+      version: 1,
+      savedAt: new Date().toISOString(),
+      topic,
+      creationMode,
+      book,
+      language,
+      bookConfig: book.config ?? bookConfig,
+    };
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/vnd.aetherscribe.project+json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${(book.title || "AetherScribe").replace(/[^a-z0-9-_ ]/gi, "").trim().replace(/\s+/g, "_") || "AetherScribe"}.aether`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const importProjectFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 25 * 1024 * 1024) throw new Error("Project file is too large (maximum 25 MB).");
+      const parsed = JSON.parse(await file.text()) as Partial<SavedWorkspace> & { format?: string; version?: number };
+      if (parsed.format !== "aetherscribe-project" || parsed.version !== 1 ||
+        !parsed.book || !Array.isArray(parsed.book.chapters) || !Array.isArray(parsed.book.tableOfContents) ||
+        typeof parsed.topic !== "string" ||
+        (parsed.creationMode !== "full-book" && parsed.creationMode !== "book-insights") ||
+        typeof parsed.language !== "string") {
+        throw new Error("This is not a valid AetherScribe project file.");
+      }
+      setTopic(parsed.topic);
+      setCreationMode(parsed.creationMode);
+      setBook(parsed.book);
+      setLanguage(parsed.language);
+      setBookConfig(parsed.bookConfig ?? parsed.book.config ?? DEFAULT_BOOK_CONFIG);
+      const complete = parsed.creationMode === "book-insights" ||
+        parsed.book.chapters.length >= parsed.book.tableOfContents.length;
+      setStatus(complete ? GenerationState.COMPLETED : GenerationState.ERROR);
+      setErrorMessage(complete ? null : "Project restored. Continue from the next unfinished chapter.");
+      setCurrentGeneratingChapter(null);
+      setLiveChapterContent("");
+      setIsSettingsOpen(false);
+    } catch (error) {
+      setApiKeyError(error instanceof Error ? error.message : "Unable to open this project file.");
+    }
+  };
+
   const startChapterEdit = (chapter: Chapter) => {
     setEditingChapterId(chapter.id);
     setChapterDraft(chapter.content);
@@ -246,7 +301,7 @@ const App: React.FC = () => {
       const result = await window.aetherDesktop.saveApiKey(apiKeyDraft);
       setApiKeyConfigured(result.configured);
       setApiKeyDraft('');
-      setIsApiKeyOpen(false);
+      setIsSettingsOpen(false);
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : 'Unable to save the API key securely.');
     } finally {
@@ -262,7 +317,7 @@ const App: React.FC = () => {
       await window.aetherDesktop.clearApiKey();
       setApiKeyConfigured(false);
       setApiKeyDraft('');
-      setIsApiKeyOpen(false);
+      setIsSettingsOpen(false);
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : 'Unable to remove the saved API key.');
     } finally {
@@ -588,17 +643,30 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         </div>
       )}
 
-      {isApiKeyOpen && window.aetherDesktop && (
-        <div className="no-print fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !apiKeyBusy) setIsApiKeyOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="api-key-title" className="w-full max-w-md rounded-3xl border border-zinc-700 bg-zinc-900 p-7 shadow-2xl">
+      {isSettingsOpen && window.aetherDesktop && (
+        <div className="no-print fixed inset-0 z-[110] flex justify-end bg-black/75 backdrop-blur-sm" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !apiKeyBusy) setIsSettingsOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="api-key-title" className="h-full w-full max-w-lg overflow-y-auto border-l border-zinc-700 bg-zinc-950 p-6 sm:p-8 shadow-2xl">
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
-                <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.24em] text-indigo-400">Desktop security</p>
-                <h2 id="api-key-title" className="text-xl font-bold text-zinc-100">Gemini API Key</h2>
-                <p className="mt-2 text-sm leading-relaxed text-zinc-400">AetherScribe uses Gemini to create books and insights. Your key is encrypted with Windows secure storage and stays on this computer.</p>
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.24em] text-indigo-400">AetherScribe preferences</p>
+                <h2 id="api-key-title" className="text-xl font-bold text-zinc-100">Settings</h2>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-400">Manage your manuscript files and Gemini connection in one place.</p>
               </div>
-              <button type="button" onClick={() => setIsApiKeyOpen(false)} disabled={apiKeyBusy} aria-label="Close API key settings" className="rounded-lg px-3 py-2 text-zinc-400 hover:bg-zinc-800 hover:text-white">✕</button>
+              <button type="button" onClick={() => setIsSettingsOpen(false)} disabled={apiKeyBusy} aria-label="Close settings" className="rounded-lg px-3 py-2 text-zinc-400 hover:bg-zinc-800 hover:text-white">✕</button>
             </div>
+            <section className="mb-7 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+              <h3 className="text-sm font-bold text-zinc-100">Manuscript files</h3>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">Save a portable project containing your book, chapters, outline and writing settings. Open it on this or another AetherScribe installation.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={saveProjectFile} disabled={!book} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">Save Project (.aether)</button>
+                <button type="button" onClick={() => projectFileInputRef.current?.click()} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Open Project</button>
+                <input ref={projectFileInputRef} type="file" accept=".aether,.json,application/json" className="hidden" onChange={importProjectFile} />
+              </div>
+              <p className="mt-3 text-[11px] text-zinc-500">Automatic recovery remains enabled on this device. Use Save Project for a separate backup file.</p>
+            </section>
+            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+              <h3 className="mb-3 text-sm font-bold text-zinc-100">AI provider</h3>
+              <p className="mb-4 text-xs leading-relaxed text-zinc-400">Gemini API key</p>
             <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs text-zinc-400">
               {apiKeyConfigured ? 'A Gemini API key is saved securely on this device.' : 'No API key is saved yet. Add one to enable book generation.'}
             </div>
@@ -608,9 +676,10 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
             <p className="mt-3 text-xs text-zinc-500">Create or manage your key in <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-indigo-400 underline underline-offset-2">Google AI Studio</a>.</p>
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               {apiKeyConfigured && <button type="button" onClick={clearDesktopApiKey} disabled={apiKeyBusy} className="mr-auto rounded-xl border border-red-500/30 px-4 py-2.5 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50">Remove key</button>}
-              <button type="button" onClick={() => setIsApiKeyOpen(false)} disabled={apiKeyBusy} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800 disabled:opacity-50">Cancel</button>
+              <button type="button" onClick={() => setIsSettingsOpen(false)} disabled={apiKeyBusy} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800 disabled:opacity-50">Cancel</button>
               <button type="button" onClick={saveDesktopApiKey} disabled={apiKeyBusy || apiKeyDraft.trim().length < 20} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{apiKeyBusy ? 'Saving…' : 'Save securely'}</button>
             </div>
+            </section>
           </section>
         </div>
       )}
@@ -635,11 +704,9 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               Editorial Studio
             </Button>
           )}
-          {window.aetherDesktop && (
-            <Button onClick={() => { setApiKeyError(null); setIsApiKeyOpen(true); }} variant="secondary" className="whitespace-nowrap">
-              {apiKeyConfigured ? 'API Key' : 'Set API Key'}
-            </Button>
-          )}
+          <Button onClick={() => { setApiKeyError(null); setIsSettingsOpen(true); }} variant="secondary" className="whitespace-nowrap">
+            <span className="inline-flex items-center gap-2"><span aria-hidden="true">⚙</span> Settings</span>
+          </Button>
           {(status === GenerationState.COMPLETED || status === GenerationState.GENERATING_CONTENT || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
@@ -649,6 +716,8 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               ) : (
                 <Button onClick={reset} variant="secondary">New</Button>
               )}
+              <span className="hidden lg:inline text-[11px] text-zinc-500" role="status">{saveState === "saved" ? "Auto-saved locally" : "Local save failed"}</span>
+              <Button onClick={saveProjectFile} variant="secondary" title="Save a portable AetherScribe project">Save Project</Button>
               <Button onClick={copyToClipboard} variant="secondary" title="Copy the complete manuscript">
                 {isCopied ? 'Copied' : 'Copy'}
               </Button>
