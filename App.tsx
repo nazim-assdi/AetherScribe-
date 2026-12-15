@@ -161,6 +161,8 @@ const App: React.FC = () => {
   const pagePaddingClass = PAGE_PADDING_CLASSES[displayConfig.pageMargin ?? 'standard'];
   const canContinueBook = Boolean(book && creationMode === 'full-book' &&
     book.chapters.length < book.tableOfContents.length);
+  const manuscriptWordCount = book?.chapters.reduce((total, chapter) =>
+    total + (chapter.content.match(/\\S+/g)?.length ?? 0), 0) ?? 0;
 
   useEffect(() => {
     if (!book) {
@@ -714,6 +716,18 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                     {saveState === 'saved' ? 'Draft saved on this device' : 'Local autosave unavailable — export a backup'}
                   </span>
                 </div>
+                {book && (
+                  <div className="mb-6 grid grid-cols-2 gap-2">
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
+                      <p className="text-[10px] uppercase tracking-wider text-zinc-500">Words</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-zinc-100">{manuscriptWordCount.toLocaleString()}</p>
+                    </div>
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
+                      <p className="text-[10px] uppercase tracking-wider text-zinc-500">Chapters</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-zinc-100">{book.chapters.length}<span className="ml-1 text-xs font-normal text-zinc-500">/ {book.tableOfContents.length}</span></p>
+                    </div>
+                  </div>
+                )}
                 <div className="mb-8 pb-6 border-b border-zinc-800 text-xs text-zinc-400 leading-relaxed tabular-nums">
                   <span>{(book?.config ?? bookConfig).tone}</span>
                   <span aria-hidden="true"> · </span>
@@ -892,7 +906,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                           {creationMode === 'full-book' && book.chapterPlans?.[idx]?.purpose && (
                             <p className="mx-auto mt-6 max-w-xl text-sm md:text-base italic leading-relaxed text-zinc-500">{book.chapterPlans[idx].purpose}</p>
                           )}
-                          <button type="button" onClick={() => startChapterEdit(chapter)} className="no-print mt-5 inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                          <button type="button" onClick={() => startChapterEdit(chapter)} disabled={status === GenerationState.GENERATING_CONTENT} className="no-print mt-5 inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">
                             <span aria-hidden="true">✎</span> Edit chapter
                           </button>
                         </div>
