@@ -89,6 +89,7 @@ function createMainWindow() {
     autoHideMenuBar: true,
     backgroundColor: "#18181b",
     title: "AetherScribe",
+    icon: path.join(app.getAppPath(), "assets", "aetherscribe.ico"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
