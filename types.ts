@@ -1,8 +1,11 @@
+export type MathMode = "automatic" | "step-by-step" | "formula-reference" | "minimal";
+
 export interface BookConfig {
   tone: string;
   targetAudience: string;
   chapterCount: number;
   customNote: string;
+  mathMode: MathMode;
 }
 
 export const DEFAULT_BOOK_CONFIG: BookConfig = {
@@ -10,6 +13,7 @@ export const DEFAULT_BOOK_CONFIG: BookConfig = {
   targetAudience: 'General Readers',
   chapterCount: 7,
   customNote: '',
+  mathMode: 'automatic',
 };
 
 export interface Chapter {
