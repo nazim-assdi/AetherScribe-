@@ -1,5 +1,5 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
 import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
@@ -101,17 +101,53 @@ const renderChapterContent = (raw: string): React.ReactNode[] => {
   });
 };
 
+const WORKSPACE_STORAGE_KEY = 'aetherscribe.workspace.v1';
+
+type SavedWorkspace = {
+  version: 1;
+  topic: string;
+  creationMode: CreationMode;
+  book: Book;
+  language: string;
+  bookConfig: BookConfig;
+};
+
+function loadSavedWorkspace(): SavedWorkspace | null {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as Partial<SavedWorkspace>;
+    if (saved.version !== 1 || typeof saved.topic !== 'string' ||
+      (saved.creationMode !== 'full-book' && saved.creationMode !== 'book-insights') ||
+      !saved.book || !Array.isArray(saved.book.chapters) || !Array.isArray(saved.book.tableOfContents) ||
+      typeof saved.language !== 'string' || !saved.bookConfig) return null;
+    return saved as SavedWorkspace;
+  } catch {
+    return null;
+  }
+}
+
 const App: React.FC = () => {
-  const [topic, setTopic] = useState('');
-  const [creationMode, setCreationMode] = useState<CreationMode>('full-book');
-  const [status, setStatus] = useState<GenerationState>(GenerationState.IDLE);
-  const [book, setBook] = useState<Book | null>(null);
-  const [language, setLanguage] = useState('English');
+  const [savedWorkspace] = useState<SavedWorkspace | null>(() => loadSavedWorkspace());
+  const recoveredBookIsIncomplete = Boolean(savedWorkspace?.creationMode === 'full-book' &&
+    savedWorkspace.book.chapters.length < savedWorkspace.book.tableOfContents.length);
+  const [topic, setTopic] = useState(savedWorkspace?.topic ?? '');
+  const [creationMode, setCreationMode] = useState<CreationMode>(savedWorkspace?.creationMode ?? 'full-book');
+  const [status, setStatus] = useState<GenerationState>(savedWorkspace?.book
+    ? recoveredBookIsIncomplete ? GenerationState.ERROR : GenerationState.COMPLETED
+    : GenerationState.IDLE);
+  const [book, setBook] = useState<Book | null>(savedWorkspace?.book ?? null);
+  const [language, setLanguage] = useState(savedWorkspace?.language ?? 'English');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [liveChapterContent, setLiveChapterContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const [showPrintTip, setShowPrintTip] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(recoveredBookIsIncomplete
+    ? 'Your saved draft has been restored. Completed chapters are safe; continue writing from the next unfinished chapter.'
+    : null);
+  const [saveState, setSaveState] = useState<'saved' | 'error'>('saved');
+  const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
+  const [chapterDraft, setChapterDraft] = useState('');
   const [readerFontSize, setReaderFontSize] = useState(17);
   const [readerLineHeight, setReaderLineHeight] = useState(1.95);
   const [readerTheme, setReaderTheme] = useState<'paper' | 'sepia' | 'night'>('paper');
@@ -123,6 +159,52 @@ const App: React.FC = () => {
   const bookRef = useRef<HTMLDivElement>(null);
   const displayConfig = book?.config ?? bookConfig;
   const pagePaddingClass = PAGE_PADDING_CLASSES[displayConfig.pageMargin ?? 'standard'];
+  const canContinueBook = Boolean(book && creationMode === 'full-book' &&
+    book.chapters.length < book.tableOfContents.length);
+
+  useEffect(() => {
+    if (!book) {
+      try { localStorage.removeItem(WORKSPACE_STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+      return;
+    }
+    if (creationMode === 'book-insights' && book.chapters.length === 0) return;
+    try {
+      const workspace: SavedWorkspace = {
+        version: 1,
+        topic,
+        creationMode,
+        book,
+        language,
+        bookConfig: book.config ?? bookConfig,
+      };
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+      setSaveState('saved');
+    } catch {
+      setSaveState('error');
+    }
+  }, [book, topic, creationMode, language, bookConfig]);
+
+  const startChapterEdit = (chapter: Chapter) => {
+    setEditingChapterId(chapter.id);
+    setChapterDraft(chapter.content);
+  };
+
+  const saveChapterEdit = () => {
+    if (!book || !editingChapterId) return;
+    setBook({
+      ...book,
+      chapters: book.chapters.map((chapter) => chapter.id === editingChapterId
+        ? { ...chapter, content: chapterDraft }
+        : chapter),
+    });
+    setEditingChapterId(null);
+    setChapterDraft('');
+  };
+
+  const cancelChapterEdit = () => {
+    setEditingChapterId(null);
+    setChapterDraft('');
+  };
 
   const startWriting = async () => {
     if (!topic.trim()) return;
