@@ -26,8 +26,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - name: Check out repository
+      - name: Check out application source (exclude legacy Windows-incompatible archive)
         uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /*
+            !/migrated_prompt_history/
+          sparse-checkout-cone-mode: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
