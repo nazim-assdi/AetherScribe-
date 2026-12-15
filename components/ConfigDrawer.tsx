@@ -50,6 +50,29 @@ const AUDIENCE_OPTIONS: string[] = [
   'Fiction Enthusiasts',
 ];
 
+const MATH_MODE_OPTIONS: { value: BookConfig['mathMode']; label: string; description: string }[] = [
+  {
+    value: 'automatic',
+    label: 'Automatic',
+    description: 'Use equations only when the subject needs them. Explain and check every important result.',
+  },
+  {
+    value: 'step-by-step',
+    label: 'Step by Step',
+    description: 'Show known values, formula, substitution, every calculation step, final answer, and verification.',
+  },
+  {
+    value: 'formula-reference',
+    label: 'Formula Reference',
+    description: 'Organize formulas by purpose, conditions, symbols, units, derivation, and worked examples.',
+  },
+  {
+    value: 'minimal',
+    label: 'Minimal Math',
+    description: 'Avoid optional equations. Explain necessary calculations briefly without skipping essential checks.',
+  },
+];
+
 const MIN_CHAPTERS = 3;
 const MAX_CHAPTERS = 12;
 
@@ -209,6 +232,46 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
                 );
               })}
             </div>
+          </section>
+
+          <div className="border-t border-zinc-800" />
+
+          {/* Math Rules */}
+          <section aria-labelledby="math-section-label">
+            <div className="mb-3">
+              <h3 id="math-section-label" className="text-sm font-semibold text-zinc-100">
+                Math & Equation Rules
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Controls how mathematical ideas, formulas, examples, and answers are explained in the outline and chapters.
+              </p>
+            </div>
+            <div className="space-y-2">
+              {MATH_MODE_OPTIONS.map((option) => {
+                const isSelected = (config.mathMode ?? 'automatic') === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => onChange({ ...config, mathMode: option.value })}
+                    aria-pressed={isSelected}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isSelected
+                        ? 'bg-indigo-600/15 border-indigo-500 text-zinc-100'
+                        : 'bg-zinc-950/40 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800/40'
+                    }`}
+                  >
+                    <div className="text-sm font-semibold">{option.label}</div>
+                    <p className="text-xs text-zinc-400 mt-1 leading-snug">
+                      {option.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-zinc-500 mt-3 leading-relaxed">
+              Equations use readable text and standard symbols in the current preview and print layout; raw LaTeX is avoided.
+            </p>
           </section>
 
           <div className="border-t border-zinc-800" />
