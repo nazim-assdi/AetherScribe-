@@ -190,10 +190,9 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!book) {
-      try { localStorage.removeItem(WORKSPACE_STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
-      return;
-    }
+    // A null book can be a transient generation state. Never erase the previous recovery
+    // snapshot here; reset() explicitly clears it after the user chooses to start over.
+    if (!book) return;
     if (creationMode === 'book-insights' && book.chapters.length === 0) return;
     try {
       const workspace: SavedWorkspace = {
@@ -606,6 +605,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
   };
 
   const reset = () => {
+    try { localStorage.removeItem(WORKSPACE_STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
     if (status === GenerationState.GENERATING_CONTENT || status === GenerationState.GENERATING_TOC) {
       stopWritingRef.current = true;
       abortControllerRef.current?.abort();
@@ -668,8 +668,11 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <h3 className="mb-3 text-sm font-bold text-zinc-100">AI provider</h3>
               <p className="mb-4 text-xs leading-relaxed text-zinc-400">Gemini API key</p>
             <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs text-zinc-400">
-              {apiKeyConfigured ? 'A Gemini API key is saved securely on this device.' : 'No API key is saved yet. Add one to enable book generation.'}
+              {window.aetherDesktop
+                ? (apiKeyConfigured ? 'A Gemini API key is saved securely on this device.' : 'No API key is saved yet. Add one to enable book generation.')
+                : 'Browser version: API credentials are managed by the server administrator. Use the Windows desktop app to store a personal key securely.'}
             </div>
+            {window.aetherDesktop ? <>
             <label htmlFor="gemini-api-key" className="mb-2 block text-xs font-semibold text-zinc-300">New Gemini API key</label>
             <input id="gemini-api-key" type="password" autoComplete="off" value={apiKeyDraft} onChange={(event) => setApiKeyDraft(event.target.value)} placeholder="Paste your Gemini API key" className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-zinc-100 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
             {apiKeyError && <p role="alert" className="mt-3 text-xs text-red-400">{apiKeyError}</p>}
@@ -679,6 +682,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <button type="button" onClick={() => setIsSettingsOpen(false)} disabled={apiKeyBusy} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800 disabled:opacity-50">Cancel</button>
               <button type="button" onClick={saveDesktopApiKey} disabled={apiKeyBusy || apiKeyDraft.trim().length < 20} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{apiKeyBusy ? 'Saving…' : 'Save securely'}</button>
             </div>
+            </> : <p className="mt-4 text-xs leading-relaxed text-zinc-500">Personal Gemini key entry is available in the Windows desktop build. This browser session does not store API keys in local storage.</p>}
             </section>
           </section>
         </div>
