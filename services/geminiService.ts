@@ -1,9 +1,13 @@
-import { BookConfig } from "../types";
+import { BookConfig, ChapterPlan } from "../types";
 
 export interface BookStructureResponse {
   title: string;
   author: string;
   genre: string;
+  subtitle: string;
+  bookPromise: string;
+  centralQuestion: string;
+  chapterPlans: ChapterPlan[];
   tableOfContents: string[];
   language: string;
 }
@@ -30,6 +34,7 @@ export interface ChapterGenerationContext {
   chapterNumber?: number;
   totalChapters?: number;
   nextChapterTitle?: string;
+  chapterPlan?: ChapterPlan;
 }
 
 async function parseErrorResponse(response: Response): Promise<string> {
