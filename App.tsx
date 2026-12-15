@@ -1,7 +1,7 @@
 
 import React, { useState, useRef } from 'react';
-import { Book, BookConfig, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
-import { generateBookStructure, generateChapterContent } from './services/geminiService';
+import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
+import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 
@@ -103,10 +103,12 @@ const renderChapterContent = (raw: string): React.ReactNode[] => {
 
 const App: React.FC = () => {
   const [topic, setTopic] = useState('');
+  const [creationMode, setCreationMode] = useState<CreationMode>('full-book');
   const [status, setStatus] = useState<GenerationState>(GenerationState.IDLE);
   const [book, setBook] = useState<Book | null>(null);
   const [language, setLanguage] = useState('English');
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
+  const [liveChapterContent, setLiveChapterContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -123,30 +125,74 @@ const App: React.FC = () => {
     setIsConfigOpen(false);
     stopWritingRef.current = false;
     setErrorMessage(null);
+    setLiveChapterContent('');
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    
+    const activeConfig = { ...bookConfig };
+
     try {
       setBook(null);
+
+      if (creationMode === 'book-insights') {
+        setStatus(GenerationState.GENERATING_CONTENT);
+        setCurrentGeneratingChapter('Understanding the book');
+        setBook({
+          title: topic.trim(),
+          author: 'AetherScribe',
+          genre: 'Book Insights',
+          tableOfContents: ['The Book in One Minute', 'Central Message', 'Key Ideas', 'Practical Action Plan'],
+          chapters: [],
+          config: activeConfig,
+        });
+
+        const insights = await generateBookInsights(
+          topic.trim(),
+          activeConfig,
+          controller.signal,
+          (partial) => setLiveChapterContent(partial)
+        );
+        if (stopWritingRef.current) return;
+
+        setLanguage(insights.language || 'Bengali');
+        setBook({
+          title: insights.title || topic.trim(),
+          author: insights.author || 'Not confidently identified',
+          genre: insights.genre || 'Book Insights',
+          tableOfContents: insights.tableOfContents?.length
+            ? insights.tableOfContents
+            : ['The Book in One Minute', 'Central Message', 'Key Ideas', 'Practical Action Plan'],
+          chapters: [{
+            id: Math.random().toString(36).slice(2, 11),
+            title: 'The Book, Explained',
+            content: insights.content,
+            summary: insights.summary,
+          }],
+          config: activeConfig,
+        });
+        setLiveChapterContent('');
+        setStatus(GenerationState.COMPLETED);
+        setCurrentGeneratingChapter(null);
+        return;
+      }
+
       setStatus(GenerationState.GENERATING_TOC);
-      const activeConfig = { ...bookConfig };
       const structure = await generateBookStructure(topic, activeConfig, controller.signal);
       if (stopWritingRef.current) return;
       setLanguage(structure.language || 'English');
-      
+
       const newBook: Book = {
         title: structure.title,
         author: structure.author,
         genre: structure.genre,
         tableOfContents: structure.tableOfContents,
         chapters: [],
-        config: activeConfig
+        config: activeConfig,
       };
-      
+
       setBook(newBook);
       setStatus(GenerationState.GENERATING_CONTENT);
-      
+
       let prevSummary = '';
       const completedChapters: Chapter[] = [];
 
@@ -154,30 +200,32 @@ const App: React.FC = () => {
         if (stopWritingRef.current) break;
 
         setCurrentGeneratingChapter(chapterTitle);
+        setLiveChapterContent('');
         const { content, summary } = await generateChapterContent(
-          structure.title, 
-          chapterTitle, 
-          structure.language || 'English', 
+          structure.title,
+          chapterTitle,
+          structure.language || 'English',
           prevSummary,
           activeConfig,
-          controller.signal
+          controller.signal,
+          (partial) => setLiveChapterContent(partial)
         );
-        
+
         if (stopWritingRef.current) break;
 
         const newChapter: Chapter = {
-          id: Math.random().toString(36).substr(2, 9),
+          id: Math.random().toString(36).slice(2, 11),
           title: chapterTitle,
-          content: content,
-          summary: summary
+          content,
+          summary,
         };
-        
+
         completedChapters.push(newChapter);
         prevSummary = summary;
-        
         setBook(prev => prev ? { ...prev, chapters: [...completedChapters] } : null);
+        setLiveChapterContent('');
       }
-      
+
       if (!stopWritingRef.current) {
         setStatus(GenerationState.COMPLETED);
         setCurrentGeneratingChapter(null);
@@ -192,12 +240,12 @@ const App: React.FC = () => {
       setStatus(GenerationState.ERROR);
     }
   };
-
   const stopWriting = () => {
     stopWritingRef.current = true;
     abortControllerRef.current?.abort();
     setStatus(GenerationState.COMPLETED);
     setCurrentGeneratingChapter(null);
+    setLiveChapterContent('');
   };
 
   const handlePrint = () => {
@@ -269,6 +317,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
     setErrorMessage(null);
     setStatus(GenerationState.IDLE);
     setCurrentGeneratingChapter(null);
+    setLiveChapterContent('');
   };
 
   return (
@@ -310,7 +359,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
         </div>
         
         <div className="flex items-center gap-4">
-          {(status === GenerationState.COMPLETED || ((status === GenerationState.GENERATING_CONTENT || status === GenerationState.ERROR) && book && book.chapters.length > 0)) && (
+          {(status === GenerationState.COMPLETED || status === GenerationState.GENERATING_CONTENT || (status === GenerationState.ERROR && book)) && (
             <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
                 <Button onClick={stopWriting} variant="secondary" className="border-red-500/30 text-red-400 hover:bg-red-500/10">
@@ -337,7 +386,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
             <div className="flex items-center gap-2 sm:gap-3">
               <input 
                 type="text" 
-                placeholder="বইয়ের বিষয় লিখুন..." 
+                placeholder={creationMode === 'full-book' ? 'বইয়ের বিষয় লিখুন...' : 'যে বইটির মূল কথা জানতে চান তার নাম লিখুন...'} 
                 className="bg-zinc-800/50 border border-zinc-700 rounded-xl px-3 sm:px-5 py-3 text-sm w-36 sm:w-64 lg:w-80 xl:w-96 focus:ring-2 focus:ring-indigo-500 outline-none text-zinc-100 placeholder:text-zinc-500 transition-all focus:bg-zinc-800"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
@@ -357,7 +406,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                 <span className="hidden sm:inline">Configure</span>
               </Button>
               <Button onClick={startWriting} isLoading={status !== GenerationState.IDLE} className="px-4 sm:px-8 shadow-indigo-500/20 shadow-xl whitespace-nowrap shrink-0">
-                Begin Authorship
+                {creationMode === 'full-book' ? 'Create Full Book' : 'Create Book Insights'}
               </Button>
             </div>
           )}
@@ -376,10 +425,59 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
       <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
         {status === GenerationState.IDLE && !book && (
           <div className="text-center py-40 max-w-3xl mx-auto animate-in fade-in slide-in-from-bottom-8 duration-700">
-            <h2 className="text-6xl font-black mb-8 title-font leading-[1.1] text-zinc-100 text-balance">The world is waiting for your story.</h2>
-            <p className="text-zinc-400 text-xl leading-relaxed mb-6">
-              আপনার চিন্তাকে একটি পেশাদার বইয়ে রূপান্তর করুন। আমাদের এআই মানুষের মতো সাহিত্যিক ভাষায় প্রতিটি অধ্যায় লিখবে যা সরাসরি ছাপার উপযোগী।
-            </p>
+            <div className="mb-10">
+              <p className="text-xs font-bold uppercase tracking-[0.28em] text-indigo-400 mb-4">A smarter way to read and write</p>
+              <h2 className="text-5xl md:text-6xl font-black mb-6 title-font leading-[1.08] text-zinc-100 text-balance">
+                {creationMode === 'full-book' ? 'Turn ideas into a book worth keeping.' : 'Understand the books that stay with you.'}
+              </h2>
+              <p className="text-zinc-400 text-lg md:text-xl leading-relaxed max-w-2xl mx-auto">
+                {creationMode === 'full-book'
+                  ? 'Create a complete, beautifully structured book with clear explanations, practical learning, mathematics, and trusted references.'
+                  : 'Enter a book title and discover its central message, most valuable ideas, memorable examples, and practical lessons in clear, engaging language.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left mb-8">
+              <button
+                type="button"
+                onClick={() => setCreationMode('full-book')}
+                aria-pressed={creationMode === 'full-book'}
+                className={`group rounded-2xl border p-5 md:p-6 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  creationMode === 'full-book'
+                    ? 'bg-indigo-500/10 border-indigo-400/70 shadow-lg shadow-indigo-950/20'
+                    : 'bg-zinc-900/50 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <span className="w-11 h-11 rounded-xl bg-indigo-500/15 text-indigo-300 flex items-center justify-center text-xl">✦</span>
+                  <span className={`text-[10px] uppercase tracking-widest font-bold ${creationMode === 'full-book' ? 'text-indigo-300' : 'text-zinc-600'}`}>
+                    {creationMode === 'full-book' ? 'Selected' : 'Full length'}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-zinc-100 mb-2">Full Book</h3>
+                <p className="text-sm text-zinc-400 leading-relaxed">একটি সম্পূর্ণ বই—অধ্যায়, সহজ ব্যাখ্যা, উদাহরণ, অনুশীলন, গণিতের নিয়ম ও তথ্যসূত্রসহ।</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCreationMode('book-insights')}
+                aria-pressed={creationMode === 'book-insights'}
+                className={`group rounded-2xl border p-5 md:p-6 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  creationMode === 'book-insights'
+                    ? 'bg-indigo-500/10 border-indigo-400/70 shadow-lg shadow-indigo-950/20'
+                    : 'bg-zinc-900/50 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <span className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-300 flex items-center justify-center text-xl">◎</span>
+                  <span className={`text-[10px] uppercase tracking-widest font-bold ${creationMode === 'book-insights' ? 'text-indigo-300' : 'text-zinc-600'}`}>
+                    {creationMode === 'book-insights' ? 'Selected' : 'Quick insight'}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-zinc-100 mb-2">Book Insights</h3>
+                <p className="text-sm text-zinc-400 leading-relaxed">বইয়ের নাম লিখুন—মূল বক্তব্য, গুরুত্বপূর্ণ শিক্ষা, সহজ উদাহরণ ও বাস্তব প্রয়োগ জানুন।</p>
+              </button>
+            </div>
             <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 mb-12 tabular-nums">
               <span>Tone: <span className="text-zinc-200 font-medium">{bookConfig.tone}</span></span>
               <span aria-hidden="true">·</span>
@@ -448,20 +546,24 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <div className="relative pl-6 border-l-2 border-zinc-800">
                     <div className={`absolute -left-[5px] top-0 w-2 h-2 rounded-full ${status === GenerationState.GENERATING_TOC ? 'bg-indigo-500 ring-4 ring-indigo-500/20' : 'bg-green-500'}`}></div>
                     <p className={`text-xs font-black mb-1 ${status === GenerationState.GENERATING_TOC ? 'text-indigo-400' : 'text-zinc-400'}`}>01. ARCHITECTURE</p>
-                    <p className="text-sm text-zinc-500">Generating chapters and structure.</p>
+                    <p className="text-sm text-zinc-500">{creationMode === 'book-insights' ? 'Identifying the book and shaping its key ideas.' : 'Designing a clear, progressive chapter structure.'}</p>
                   </div>
 
                   <div className="relative pl-6 border-l-2 border-zinc-800">
                     <div className={`absolute -left-[5px] top-0 w-2 h-2 rounded-full ${status === GenerationState.GENERATING_CONTENT ? 'bg-indigo-500 ring-4 ring-indigo-500/20' : status === GenerationState.COMPLETED ? 'bg-green-500' : 'bg-zinc-800'}`}></div>
                     <p className={`text-xs font-black mb-1 ${status === GenerationState.GENERATING_CONTENT ? 'text-indigo-400' : status === GenerationState.COMPLETED ? 'text-zinc-400' : 'text-zinc-600'}`}>02. COMPOSITION</p>
-                    <p className="text-sm text-zinc-500">Drafting high-quality literary prose.</p>
+                    <p className="text-sm text-zinc-500">{liveChapterContent ? 'Writing live in your manuscript preview.' : 'Preparing the next section.'}</p>
                   </div>
                 </div>
                 
                 {currentGeneratingChapter && (
-                  <div className="mt-12 p-5 bg-indigo-600/5 rounded-2xl border border-indigo-500/10 animate-pulse">
-                    <p className="text-[9px] text-indigo-400 uppercase font-black tracking-widest mb-2">Ink on Page</p>
-                    <p className="text-sm text-zinc-200 font-serif italic truncate">"{currentGeneratingChapter}"</p>
+                  <div className="mt-12 p-5 bg-indigo-600/5 rounded-2xl border border-indigo-500/10">
+                    <p className="text-[9px] text-indigo-400 uppercase font-black tracking-widest mb-2 flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+                      Live Writing
+                    </p>
+                    <p className="text-sm text-zinc-200 font-serif italic">{currentGeneratingChapter}</p>
+                    <p className="text-xs text-zinc-500 mt-2">{liveChapterContent.length.toLocaleString()} characters drafted</p>
                   </div>
                 )}
 
@@ -565,6 +667,27 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                       </div>
                     ))}
 
+                    {status === GenerationState.GENERATING_CONTENT && currentGeneratingChapter && (
+                      <div className="chapter-page live-writing-page mt-16 border-t border-dashed border-zinc-200 pt-10">
+                        <div className="no-print mb-8 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-[10px] uppercase tracking-[0.24em] font-bold text-indigo-500 mb-2">Live manuscript</p>
+                            <h2 className="title-font text-2xl font-bold text-zinc-800">{currentGeneratingChapter}</h2>
+                          </div>
+                          <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-indigo-600">
+                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
+                            Live
+                          </span>
+                        </div>
+                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]">
+                          {liveChapterContent
+                            ? renderChapterContent(liveChapterContent)
+                            : <p className="text-zinc-400 italic">Preparing the first lines...</p>}
+                          <span className="no-print inline-block ml-1 text-indigo-500 animate-pulse">▍</span>
+                        </div>
+                      </div>
+                    )}
+
                     {/* One shared footer keeps print pagination clean. */}
                     <div className="hidden print:flex print-footer">
                       <div className="page-number"></div>
@@ -578,7 +701,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                            <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-bounce delay-100"></div>
                            <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-bounce delay-200"></div>
                         </div>
-                        <p className="italic text-zinc-400 text-lg font-serif">AetherScribe is drafting the next chapter with literary precision...</p>
+                        <p className="italic text-zinc-400 text-lg font-serif">{creationMode === 'book-insights' ? 'AetherScribe is shaping the book’s central ideas into a clear guide...' : 'AetherScribe is drafting the next chapter...'}</p>
                       </div>
                     )}
 
