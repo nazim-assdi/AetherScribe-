@@ -13,14 +13,128 @@ export interface ChapterContentResponse {
   summary: string;
 }
 
+export interface BookInsightsResponse {
+  title: string;
+  author: string;
+  genre: string;
+  tableOfContents: string[];
+  language: string;
+  content: string;
+  summary: string;
+}
+
+type ProgressCallback = (partialText: string) => void;
+
 async function parseErrorResponse(response: Response): Promise<string> {
   try {
     const data = (await response.json()) as { error?: string };
     if (data?.error) return data.error;
   } catch {
-    // Fallback to HTTP status text if body isn't JSON
+    // Fall back to the HTTP status when the response body is not JSON.
   }
   return `Request failed with status ${response.status}`;
+}
+
+/** Safely reads a partially streamed JSON string field without waiting for the full JSON document. */
+function extractPartialJsonString(raw: string, field: string): string | null {
+  const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`"${escapedField}"\\s*:\\s*"`).exec(raw);
+  if (!match) return null;
+
+  let output = "";
+  let index = match.index + match[0].length;
+  while (index < raw.length) {
+    const char = raw[index];
+    if (char === '"') return output;
+    if (char !== "\\") {
+      output += char;
+      index += 1;
+      continue;
+    }
+
+    const next = raw[index + 1];
+    if (next === undefined) break;
+    const simpleEscapes: Record<string, string> = {
+      '"': '"',
+      "\\": "\\",
+      "/": "/",
+      b: "\b",
+      f: "\f",
+      n: "\n",
+      r: "\r",
+      t: "\t",
+    };
+    if (Object.prototype.hasOwnProperty.call(simpleEscapes, next)) {
+      output += simpleEscapes[next];
+      index += 2;
+      continue;
+    }
+    if (next === "u") {
+      const hex = raw.slice(index + 2, index + 6);
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+      output += String.fromCharCode(parseInt(hex, 16));
+      index += 6;
+      continue;
+    }
+    break;
+  }
+  return output;
+}
+
+async function readStreamingJson<T>(
+  response: Response,
+  onProgress?: ProgressCallback
+): Promise<T> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream") || !response.body) {
+    return (await response.json()) as T;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let streamedJson = "";
+  let finalResult: T | null = null;
+
+  const consumeEvent = (rawEvent: string) => {
+    for (const line of rawEvent.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      const payloadText = line.slice(5).trim();
+      if (!payloadText) continue;
+
+      const payload = JSON.parse(payloadText) as
+        | { type: "delta"; text: string }
+        | { type: "progress"; length: number }
+        | { type: "result"; data: T }
+        | { type: "error"; error: string };
+
+      if (payload.type === "error") {
+        throw new Error(payload.error || "Generation failed.");
+      }
+      if (payload.type === "delta") {
+        streamedJson += payload.text;
+        const partialContent = extractPartialJsonString(streamedJson, "content");
+        if (partialContent !== null) onProgress?.(partialContent);
+      } else if (payload.type === "result") {
+        finalResult = payload.data;
+      }
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop() ?? "";
+    for (const event of events) consumeEvent(event);
+  }
+
+  if (buffer.trim()) consumeEvent(buffer);
+  if (!finalResult) {
+    throw new Error("The live stream ended before a complete result arrived.");
+  }
+  return finalResult;
 }
 
 export const generateBookStructure = async (
@@ -44,10 +158,7 @@ export const generateBookStructure = async (
     signal,
   });
 
-  if (!response.ok) {
-    throw new Error(await parseErrorResponse(response));
-  }
-
+  if (!response.ok) throw new Error(await parseErrorResponse(response));
   return (await response.json()) as BookStructureResponse;
 };
 
@@ -57,7 +168,8 @@ export const generateChapterContent = async (
   language: string,
   prevSummary?: string,
   config?: Partial<BookConfig>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onProgress?: ProgressCallback
 ): Promise<ChapterContentResponse> => {
   const response = await fetch("/api/book/chapter", {
     method: "POST",
@@ -77,53 +189,30 @@ export const generateChapterContent = async (
     signal,
   });
 
-  if (!response.ok) {
-    throw new Error(await parseErrorResponse(response));
-  }
+  if (!response.ok) throw new Error(await parseErrorResponse(response));
+  return readStreamingJson<ChapterContentResponse>(response, onProgress);
+};
 
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes("text/event-stream") || !response.body) {
-    return (await response.json()) as ChapterContentResponse;
-  }
+export const generateBookInsights = async (
+  bookTitle: string,
+  config?: Partial<BookConfig>,
+  signal?: AbortSignal,
+  onProgress?: ProgressCallback
+): Promise<BookInsightsResponse> => {
+  const response = await fetch("/api/book/insights", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      bookTitle,
+      tone: config?.tone,
+      targetAudience: config?.targetAudience,
+      learningMode: config?.learningMode ?? "one-pass",
+      referenceStyle: config?.referenceStyle ?? "balanced",
+      customNote: config?.customNote,
+    }),
+    signal,
+  });
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let finalResult: ChapterContentResponse | null = null;
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n\n");
-    buffer = events.pop() ?? "";
-
-    for (const rawEvent of events) {
-      const lines = rawEvent.split("\n");
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const payloadStr = line.slice(5).trim();
-        if (!payloadStr) continue;
-
-        const payload = JSON.parse(payloadStr) as
-          | { type: "progress"; length: number }
-          | { type: "result"; data: ChapterContentResponse }
-          | { type: "error"; error: string };
-
-        if (payload.type === "error") {
-          throw new Error(payload.error || "Chapter generation failed.");
-        }
-        if (payload.type === "result") {
-          finalResult = payload.data;
-        }
-      }
-    }
-  }
-
-  if (!finalResult) {
-    throw new Error("Chapter stream ended before completing.");
-  }
-
-  return finalResult;
+  if (!response.ok) throw new Error(await parseErrorResponse(response));
+  return readStreamingJson<BookInsightsResponse>(response, onProgress);
 };
