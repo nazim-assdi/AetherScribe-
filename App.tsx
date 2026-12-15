@@ -339,11 +339,82 @@ const App: React.FC = () => {
       setStatus(GenerationState.ERROR);
     }
   };
+  const continueWriting = async () => {
+    if (!book || !canContinueBook) return;
+    const activeBook = book;
+    const activeConfig = activeBook.config ?? bookConfig;
+    const completedChapters: Chapter[] = [...activeBook.chapters];
+    let prevSummary = completedChapters[completedChapters.length - 1]?.summary ?? '';
+    stopWritingRef.current = false;
+    setErrorMessage(null);
+    setLiveChapterContent('');
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setStatus(GenerationState.GENERATING_CONTENT);
+
+    try {
+      for (let chapterIndex = completedChapters.length; chapterIndex < activeBook.tableOfContents.length; chapterIndex += 1) {
+        if (stopWritingRef.current) break;
+        const chapterTitle = activeBook.tableOfContents[chapterIndex];
+        const nextChapterTitle = activeBook.tableOfContents[chapterIndex + 1];
+        setCurrentGeneratingChapter(chapterTitle);
+        setLiveChapterContent('');
+        const { content, summary } = await generateChapterContent(
+          activeBook.title,
+          chapterTitle,
+          language,
+          prevSummary,
+          activeConfig,
+          controller.signal,
+          (partial) => setLiveChapterContent(partial),
+          {
+            genre: activeBook.genre,
+            chapterNumber: chapterIndex + 1,
+            totalChapters: activeBook.tableOfContents.length,
+            nextChapterTitle,
+            chapterPlan: activeBook.chapterPlans?.[chapterIndex],
+          }
+        );
+        if (stopWritingRef.current) break;
+        completedChapters.push({
+          id: Math.random().toString(36).slice(2, 11),
+          title: chapterTitle,
+          content,
+          summary,
+        });
+        prevSummary = summary;
+        setBook((previous) => previous ? { ...previous, chapters: [...completedChapters] } : null);
+        setLiveChapterContent('');
+      }
+
+      if (!stopWritingRef.current) {
+        if (completedChapters.length >= activeBook.tableOfContents.length) {
+          setStatus(GenerationState.COMPLETED);
+          setErrorMessage(null);
+        } else {
+          setStatus(GenerationState.ERROR);
+          setErrorMessage('Writing was paused. Your completed chapters are saved; continue whenever you are ready.');
+        }
+        setCurrentGeneratingChapter(null);
+      }
+    } catch (error) {
+      if (stopWritingRef.current || (error instanceof DOMException && error.name === 'AbortError')) return;
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to continue the manuscript.');
+      setCurrentGeneratingChapter(null);
+      setStatus(GenerationState.ERROR);
+    }
+  };
+
   const stopWriting = () => {
     stopWritingRef.current = true;
     abortControllerRef.current?.abort();
     const hasCompletedSections = Boolean(book?.chapters.length);
-    if (hasCompletedSections) {
+    const hasUnfinishedChapters = Boolean(book && creationMode === 'full-book' && book.chapters.length < book.tableOfContents.length);
+    if (hasUnfinishedChapters) {
+      setErrorMessage('Writing was paused. Completed chapters are saved; continue from the next unfinished chapter.');
+      setStatus(GenerationState.ERROR);
+    } else if (hasCompletedSections) {
       setStatus(GenerationState.COMPLETED);
     } else {
       setErrorMessage('Writing was stopped before a complete section was finished. Start a new draft to try again.');
@@ -418,6 +489,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       abortControllerRef.current?.abort();
     }
     setBook(null);
+    cancelChapterEdit();
     setTopic('');
     setErrorMessage(null);
     setStatus(GenerationState.IDLE);
@@ -636,6 +708,12 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                    <h3 className="text-[10px] uppercase font-black tracking-[0.2em] text-zinc-500">Author Console</h3>
                 </div>
 
+                <div className="mb-4 flex items-center gap-2 text-[11px]">
+                  <span className={`h-1.5 w-1.5 rounded-full ${saveState === 'saved' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span className={saveState === 'saved' ? 'text-zinc-500' : 'text-amber-300'}>
+                    {saveState === 'saved' ? 'Draft saved on this device' : 'Local autosave unavailable — export a backup'}
+                  </span>
+                </div>
                 <div className="mb-8 pb-6 border-b border-zinc-800 text-xs text-zinc-400 leading-relaxed tabular-nums">
                   <span>{(book?.config ?? bookConfig).tone}</span>
                   <span aria-hidden="true"> · </span>
@@ -697,6 +775,11 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                     <p className="text-zinc-400 text-xs leading-relaxed mb-4">
                       {errorMessage || 'An error occurred while generating the book.'}
                     </p>
+                    {canContinueBook && (
+                      <Button onClick={continueWriting} variant="primary" className="w-full text-xs mb-2">
+                        Continue from Chapter {book?.chapters.length ? book.chapters.length + 1 : 1}
+                      </Button>
+                    )}
                     <Button onClick={reset} variant="secondary" className="w-full text-xs">
                       Start Over
                     </Button>
@@ -809,10 +892,24 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                           {creationMode === 'full-book' && book.chapterPlans?.[idx]?.purpose && (
                             <p className="mx-auto mt-6 max-w-xl text-sm md:text-base italic leading-relaxed text-zinc-500">{book.chapterPlans[idx].purpose}</p>
                           )}
+                          <button type="button" onClick={() => startChapterEdit(chapter)} className="no-print mt-5 inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                            <span aria-hidden="true">✎</span> Edit chapter
+                          </button>
                         </div>
-                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
-                          {renderChapterContent(chapter.content)}
-                        </div>
+                        {editingChapterId === chapter.id ? (
+                          <div className="no-print space-y-3">
+                            <label htmlFor={`chapter-editor-${chapter.id}`} className="block text-xs font-semibold uppercase tracking-wider text-zinc-500">Edit chapter in Markdown</label>
+                            <textarea id={`chapter-editor-${chapter.id}`} value={chapterDraft} onChange={(event) => setChapterDraft(event.target.value)} spellCheck className="min-h-[620px] w-full resize-y rounded-xl border border-zinc-300 bg-white p-5 font-mono text-sm leading-relaxed text-zinc-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <button type="button" onClick={cancelChapterEdit} className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-600 hover:bg-zinc-100">Cancel</button>
+                              <button type="button" onClick={saveChapterEdit} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Save chapter</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
+                            {renderChapterContent(chapter.content)}
+                          </div>
+                        )}
                         
                         {/* On-screen page number for preview */}
                         <div className="no-print mt-24 pt-8 border-t border-zinc-100 text-center text-zinc-300 text-sm italic font-serif">
