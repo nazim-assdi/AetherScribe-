@@ -25,6 +25,13 @@ export interface BookInsightsResponse {
 
 type ProgressCallback = (partialText: string) => void;
 
+export interface ChapterGenerationContext {
+  genre?: string;
+  chapterNumber?: number;
+  totalChapters?: number;
+  nextChapterTitle?: string;
+}
+
 async function parseErrorResponse(response: Response): Promise<string> {
   try {
     const data = (await response.json()) as { error?: string };
@@ -169,7 +176,8 @@ export const generateChapterContent = async (
   prevSummary?: string,
   config?: Partial<BookConfig>,
   signal?: AbortSignal,
-  onProgress?: ProgressCallback
+  onProgress?: ProgressCallback,
+  chapterContext?: ChapterGenerationContext
 ): Promise<ChapterContentResponse> => {
   const response = await fetch("/api/book/chapter", {
     method: "POST",
@@ -185,6 +193,7 @@ export const generateChapterContent = async (
       mathMode: config?.mathMode ?? "automatic",
       learningMode: config?.learningMode ?? "one-pass",
       referenceStyle: config?.referenceStyle ?? "balanced",
+      chapterContext,
     }),
     signal,
   });
