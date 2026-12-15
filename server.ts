@@ -827,7 +827,8 @@ async function startServer() {
     });
   }
 
-  app.listen(port, "0.0.0.0", () => {
+  const host = process.env.AETHERSCRIBE_HOST || "0.0.0.0";
+  app.listen(port, host, () => {
     console.log(`AetherScribe server listening on http://0.0.0.0:${port}`);
   });
 }
