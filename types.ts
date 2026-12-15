@@ -1,4 +1,7 @@
 export type MathMode = "automatic" | "step-by-step" | "formula-reference" | "minimal";
+export type LearningMode = "one-pass" | "deep-dive" | "narrative";
+export type ReferenceStyle = "balanced" | "academic" | "beginner";
+export type PageMargin = "compact" | "standard" | "wide";
 
 export interface BookConfig {
   tone: string;
@@ -6,6 +9,9 @@ export interface BookConfig {
   chapterCount: number;
   customNote: string;
   mathMode: MathMode;
+  learningMode: LearningMode;
+  referenceStyle: ReferenceStyle;
+  pageMargin: PageMargin;
 }
 
 export const DEFAULT_BOOK_CONFIG: BookConfig = {
@@ -14,6 +20,9 @@ export const DEFAULT_BOOK_CONFIG: BookConfig = {
   chapterCount: 7,
   customNote: '',
   mathMode: 'automatic',
+  learningMode: 'one-pass',
+  referenceStyle: 'balanced',
+  pageMargin: 'standard',
 };
 
 export interface Chapter {
