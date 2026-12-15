@@ -38,13 +38,27 @@ export interface ChapterGenerationContext {
 }
 
 async function parseErrorResponse(response: Response): Promise<string> {
+  let providerMessage = "";
   try {
-    const data = (await response.json()) as { error?: string };
-    if (data?.error) return data.error;
+    const data = (await response.json()) as { error?: string; message?: string };
+    providerMessage = data?.error || data?.message || "";
   } catch {
     // Fall back to the HTTP status when the response body is not JSON.
   }
-  return `Request failed with status ${response.status}`;
+  const lower = providerMessage.toLowerCase();
+  if (response.status === 429 || /quota|rate.?limit|resource_exhausted|too many requests/.test(lower)) {
+    return "Gemini request limit reached. Your completed chapters are saved. Wait a little, check your Google AI Studio quota/billing, then continue from the next unfinished chapter.";
+  }
+  if (response.status === 503 || response.status === 502 || /overload|temporarily unavailable|high demand|try again later/.test(lower)) {
+    return "Gemini is temporarily busy or unavailable. Your saved chapters are safe. Wait briefly and use Continue to retry the unfinished chapter.";
+  }
+  if (response.status === 401 || response.status === 403 || /api key|unauthorized|permission denied/.test(lower)) {
+    return "Gemini API key was rejected or lacks permission. Open Settings, update your API key, and try again.";
+  }
+  if (response.status >= 500) {
+    return providerMessage || "The AI service encountered a temporary server error. Your saved chapters are safe; please retry.";
+  }
+  return providerMessage || `Request failed (HTTP ${response.status}). Please check your input and try again.`;
 }
 
 /** Safely reads a partially streamed JSON string field without waiting for the full JSON document. */
