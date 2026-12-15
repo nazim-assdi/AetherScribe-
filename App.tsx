@@ -708,6 +708,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       {showEditorialStudio && book && (
         <EditorialStudio
           book={book}
+          language={language}
           initialPassage={editorialInitialPassage}
           onClose={() => setShowEditorialStudio(false)}
           onUpdateChapter={(chapterId, chapterContent) => {
