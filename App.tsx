@@ -243,7 +243,13 @@ const App: React.FC = () => {
   const stopWriting = () => {
     stopWritingRef.current = true;
     abortControllerRef.current?.abort();
-    setStatus(GenerationState.COMPLETED);
+    const hasCompletedSections = Boolean(book?.chapters.length);
+    if (hasCompletedSections) {
+      setStatus(GenerationState.COMPLETED);
+    } else {
+      setErrorMessage('Writing was stopped before a complete section was finished. Start a new draft to try again.');
+      setStatus(GenerationState.ERROR);
+    }
     setCurrentGeneratingChapter(null);
     setLiveChapterContent('');
   };
@@ -424,7 +430,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
       {/* Main Viewport */}
       <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
         {status === GenerationState.IDLE && !book && (
-          <div className="text-center py-40 max-w-3xl mx-auto animate-in fade-in slide-in-from-bottom-8 duration-700">
+          <div className="text-center py-24 md:py-28 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-8 duration-700">
             <div className="mb-10">
               <p className="text-xs font-bold uppercase tracking-[0.28em] text-indigo-400 mb-4">A smarter way to read and write</p>
               <h2 className="text-5xl md:text-6xl font-black mb-6 title-font leading-[1.08] text-zinc-100 text-balance">
@@ -531,7 +537,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <span aria-hidden="true"> · </span>
                   <span>{(book?.config ?? bookConfig).targetAudience}</span>
                   <span aria-hidden="true"> · </span>
-                  <span>{displayConfig.chapterCount} Chapters</span>
+                  <span>{creationMode === 'book-insights' ? 'Book Insights' : displayConfig.chapterCount + ' Chapters'}</span>
                   <span aria-hidden="true"> · </span>
                   <span>Learn: {LEARNING_MODE_LABELS[displayConfig.learningMode ?? 'one-pass']}</span>
                   <span aria-hidden="true"> · </span>
@@ -650,7 +656,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                     {book.chapters.map((chapter, idx) => (
                       <div key={chapter.id} className="chapter-page page-break pt-24 mb-40 last:mb-0 relative">
                         <div className="chapter-title-container mb-24 text-center">
-                          <p className="text-zinc-400 uppercase tracking-[0.5em] text-[10px] mb-6 font-bold">Chapter {idx + 1}</p>
+                          <p className="text-zinc-400 uppercase tracking-[0.5em] text-[10px] mb-6 font-bold">{creationMode === 'book-insights' ? 'Book Insights' : 'Chapter ' + (idx + 1)}</p>
                           <h2 className="text-5xl md:text-6xl title-font font-bold leading-tight tracking-tight">{chapter.title}</h2>
                           <div className="mt-8 flex justify-center">
                              <div className="w-2 h-2 rounded-full bg-zinc-100"></div>
