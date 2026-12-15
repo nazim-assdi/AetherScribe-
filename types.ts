@@ -1,3 +1,4 @@
+export type CreationMode = "full-book" | "book-insights";
 export type MathMode = "automatic" | "step-by-step" | "formula-reference" | "minimal";
 export type LearningMode = "one-pass" | "deep-dive" | "narrative";
 export type ReferenceStyle = "balanced" | "academic" | "beginner";
