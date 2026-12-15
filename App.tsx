@@ -5,6 +5,13 @@ import { generateBookStructure, generateChapterContent } from './services/gemini
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 
+const MATH_MODE_LABELS: Record<BookConfig['mathMode'], string> = {
+  automatic: 'Automatic',
+  'step-by-step': 'Step by Step',
+  'formula-reference': 'Formula Reference',
+  minimal: 'Minimal Math',
+};
+
 const App: React.FC = () => {
   const [topic, setTopic] = useState('');
   const [status, setStatus] = useState<GenerationState>(GenerationState.IDLE);
@@ -283,6 +290,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
               <span aria-hidden="true">·</span>
               <span><span className="text-zinc-200 font-medium">{bookConfig.chapterCount}</span> Chapters</span>
               <span aria-hidden="true">·</span>
+              <span>Math: <span className="text-zinc-200 font-medium">{MATH_MODE_LABELS[bookConfig.mathMode]}</span></span>
+              <span aria-hidden="true">·</span>
               <button
                 type="button"
                 onClick={() => setIsConfigOpen(true)}
@@ -326,6 +335,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <span>{(book?.config ?? bookConfig).targetAudience}</span>
                   <span aria-hidden="true"> · </span>
                   <span>{(book?.config ?? bookConfig).chapterCount} Chapters</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>Math: {MATH_MODE_LABELS[(book?.config ?? bookConfig).mathMode ?? 'automatic']}</span>
                 </div>
                 
                 <div className="space-y-8">
