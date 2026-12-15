@@ -160,6 +160,32 @@ function normalizeAudience(raw: unknown): string {
   return "General Readers";
 }
 
+type MathMode = "automatic" | "step-by-step" | "formula-reference" | "minimal";
+
+function normalizeMathMode(raw: unknown): MathMode {
+  const allowed: MathMode[] = ["automatic", "step-by-step", "formula-reference", "minimal"];
+  return typeof raw === "string" && allowed.includes(raw as MathMode)
+    ? (raw as MathMode)
+    : "automatic";
+}
+
+const MATH_MODE_INSTRUCTIONS: Record<MathMode, string> = {
+  automatic: "Use mathematics only when it genuinely supports the subject. When needed, explain the concept, state the formula and its conditions, define every symbol and unit, give a worked example when useful, and verify important results. Never force equations into non-mathematical topics.",
+  "step-by-step": "Teach each important problem in a transparent sequence: (1) list what is given and what must be found, (2) state the correct formula and its assumptions, (3) define every symbol and unit, (4) substitute the known values, (5) show every algebraic and arithmetic step without jumps, (6) state the final result with units and sensible rounding, and (7) verify it using substitution, an inverse operation, estimation, or dimensional analysis. For proofs, state assumptions and show each logical inference.",
+  "formula-reference": "Present each relevant formula as a reference entry: formula name and purpose; formula on its own line; conditions and assumptions; a clear legend for every variable and unit; a brief derivation when it improves understanding; one worked example; and common limitations or mistakes. Do not list formulas without explaining when they apply.",
+  minimal: "Avoid optional equations and unnecessary mathematical detail. Explain unavoidable mathematics in plain language and show only the essential calculation. Still define symbols and units, state assumptions, preserve accuracy, and verify any result that is not obvious.",
+};
+
+const UNIVERSAL_MATH_RULES = [
+  "Mathematical correctness is more important than literary flourish. Never invent a formula, theorem, constant, measurement, source, or result.",
+  "Use conventional notation consistently. Put important equations on their own lines and use readable Unicode/plain-text notation (for example, x², √x, πr², (a + b) / c). Do not output raw LaTeX delimiters or LaTeX commands because the manuscript preview currently displays plain text.",
+  "Define each symbol near its first use; include units for physical quantities and keep units consistent through calculations.",
+  "Show enough working for the selected mode. Do not skip a step that changes the mathematical meaning.",
+  "Keep exact values during working where practical; round only at the stated final step and explain the rounding when it matters.",
+  "Check important answers for arithmetic, sign, domain, units/dimensions, and reasonableness. If uncertain, say so instead of presenting a guess as fact.",
+  "Use the book's language for explanations while keeping standard mathematical symbols and notation recognizable.",
+].join("\n- ");
+
 function normalizeChapterCount(raw: unknown): number {
   const parsed = typeof raw === "number" ? raw : Number(raw);
   if (Number.isFinite(parsed)) {
@@ -188,6 +214,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
     const customNote = normalizeCustomNote(req.body?.customNote);
+    const mathMode = normalizeMathMode(req.body?.mathMode);
     const ai = getGeminiClient();
 
     const response = await withRetry(() =>
@@ -199,6 +226,8 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Writing Tone: ${tone}
     - Target Audience: ${targetAudience}
     - Exact Chapter Count: ${chapterCount} chapters
+    - Math & Equation Mode: ${mathMode}
+    - Math outline policy: ${MATH_MODE_INSTRUCTIONS[mathMode]}
     ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
     Tasks:
@@ -276,6 +305,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const customNote = normalizeCustomNote(req.body?.customNote);
+    const mathMode = normalizeMathMode(req.body?.mathMode);
 
     const prompt = `Write a professional, human-sounding literary chapter for the book "${bookTitle}".
   Chapter Title: "${chapterTitle}"
@@ -285,6 +315,12 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Writing Tone: ${tone} (maintain this voice consistently throughout the chapter)
   - Target Audience: ${targetAudience} (calibrate vocabulary, pacing, and depth accordingly)
   ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
+
+  Mathematical Accuracy & Presentation:
+  - Selected Math Mode: ${mathMode}
+  - Mode instructions: ${MATH_MODE_INSTRUCTIONS[mathMode]}
+  - Universal rules:
+  - ${UNIVERSAL_MATH_RULES}
 
   Critical Writing Rules:
   - DO NOT use AI clichés like "In the world of...", "Fast forward to...", "In conclusion...", or "It is important to note...".
