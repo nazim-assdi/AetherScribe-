@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --packages=external --target=node24 --outfile=server.mjs",
-    "build:desktop": "npm run build && npm run build:server && electron-builder --win nsis --x64 --publish never"
+    "build:desktop": "npm run build && npm run build:server && npm run build:icon && electron-builder --win nsis --x64 --publish never",
+    "build:icon": "node scripts/generate-windows-icon.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -28,7 +29,8 @@
     "vite": "^6.2.0",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.1",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "sharp": "^0.34.5"
   },
   "main": "electron/main.cjs",
   "build": {
