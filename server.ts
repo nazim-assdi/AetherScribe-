@@ -326,7 +326,8 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
     - For fiction, use a coherent narrative arc instead of imposing a textbook sequence.
-    - Never create a chapter solely to inflate the chapter count.    - Make every chapter title specific, evocative, and intriguing without becoming clickbait or hiding what the chapter is about.
+    - Never create a chapter solely to inflate the chapter count.
+    - Make every chapter title specific, evocative, and intriguing without becoming clickbait or hiding what the chapter is about.
     - Design a strong opening that earns attention, a middle that progressively rewards curiosity, and an ending that creates a natural desire to continue.
     - Vary chapter shapes and pacing so the book feels authored, not generated from a repetitive template.
     - Give the book a clear central question or promise and let the table of contents show a satisfying journey toward it.
