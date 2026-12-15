@@ -28,8 +28,11 @@
     /* Optimized Print Styles for Professional Book Feel */
     @media print {
       @page {
-        margin: 2.54cm; /* 1 inch margins for classic manuscript look */
+        margin: 2.2cm 2.4cm 2.2cm;
         size: A4;
+      }
+      @page :first {
+        margin-top: 2.5cm;
       }
       html, body {
         background: white !important;
@@ -55,8 +58,89 @@
       }
       .page-break {
         page-break-before: always !important;
+        break-before: page !important;
         clear: both;
-        padding-top: 1cm;
+        padding-top: 0.8cm !important;
+        margin-bottom: 0 !important;
+      }
+      .book-title-page {
+        min-height: 23cm;
+        display: flex !important;
+        flex-direction: column;
+        justify-content: center;
+        padding: 1cm 0 !important;
+        margin: 0 !important;
+        border-bottom: none !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .book-title-page h1 {
+        font-size: 34pt !important;
+        line-height: 1.12 !important;
+        overflow-wrap: anywhere;
+      }
+      .book-toc {
+        padding-top: 0.8cm !important;
+        margin-bottom: 0 !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .book-toc h2 {
+        font-size: 22pt !important;
+        margin-bottom: 1.4cm !important;
+      }
+      .chapter-page {
+        padding-top: 0.8cm !important;
+        margin-bottom: 0 !important;
+      }
+      .chapter-title-container {
+        margin-bottom: 1.2cm !important;
+      }
+      .chapter-title-container h2 {
+        font-size: 25pt !important;
+        line-height: 1.2 !important;
+      }
+      .chapter-body {
+        font-size: 10.8pt !important;
+        line-height: 1.78 !important;
+        text-align: justify;
+        hyphens: auto;
+      }
+      .chapter-paragraph {
+        margin: 0 0 0.8em !important;
+        text-indent: 0.22in;
+      }
+      .chapter-section-heading {
+        font-size: 15pt !important;
+        line-height: 1.3 !important;
+        margin-top: 1.1cm !important;
+        margin-bottom: 0.4cm !important;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      .chapter-list {
+        margin-top: 0.35cm !important;
+        margin-bottom: 0.5cm !important;
+        padding-left: 0.7cm !important;
+      }
+      .chapter-list li {
+        margin-bottom: 0.15cm;
+        break-inside: avoid;
+      }
+      .chapter-key-idea {
+        background: #f4f4f5 !important;
+        border-left: 2pt solid #52525b !important;
+        color: #18181b !important;
+        padding: 0.35cm 0.45cm !important;
+        break-inside: avoid;
+      }
+      .reference-entry {
+        font-size: 9pt !important;
+        line-height: 1.55 !important;
+        break-inside: avoid;
+      }
+      blockquote {
+        break-inside: avoid;
       }
       p, h1, h2, h3, li, span {
         color: black !important;
@@ -68,8 +152,12 @@
       .chapter-body {
         orphans: 4;
         widows: 4;
-        line-height: 1.8;
+        line-height: 1.78;
         text-align: justify;
+      }
+      .chapter-paragraph {
+        orphans: 3;
+        widows: 3;
       }
       .chapter-title-container {
         break-after: avoid;
