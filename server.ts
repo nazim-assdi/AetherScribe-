@@ -466,6 +466,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       const chunkText = chunk.text ?? "";
       if (chunkText) {
         fullText += chunkText;
+        res.write(`data: ${JSON.stringify({ type: "delta", text: chunkText })}\n\n`);
         res.write(`data: ${JSON.stringify({ type: "progress", length: fullText.length })}\n\n`);
       }
     }
@@ -501,6 +502,150 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     if (headersSent) {
       if (!res.writableEnded) {
         res.write(`data: ${JSON.stringify({ type: "error", error: message })}\n\n`);
+        res.end();
+      }
+    } else {
+      res.status(status).json({ error: message });
+    }
+  }
+});
+
+
+app.post("/api/book/insights", async (req: Request, res: Response) => {
+  let headersSent = false;
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+  try {
+    const rawBookTitle = req.body?.bookTitle;
+    if (typeof rawBookTitle !== "string" || !rawBookTitle.trim()) {
+      res.status(400).json({ error: "Please enter the book title you want explained." });
+      return;
+    }
+
+    const bookTitle = rawBookTitle.trim().slice(0, 500);
+    const tone = normalizeTone(req.body?.tone);
+    const targetAudience = normalizeAudience(req.body?.targetAudience);
+    const learningMode = normalizeLearningMode(req.body?.learningMode);
+    const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
+    const customNote = normalizeCustomNote(req.body?.customNote);
+    const ai = getGeminiClient();
+
+    const prompt =
+      "Act as an outstanding book analyst, teacher, and literary editor.\\n" +
+      "Create an original, highly readable Book Insights guide for the published book requested here: \\"" + bookTitle + "\\".\\n\\n" +
+      "OUTPUT LANGUAGE: If the user has not explicitly requested another language, write in Bengali. If the request clearly asks for English or another language, use it. Preserve the book's original title and established names.\\n" +
+      "READER: Audience " + targetAudience + "; tone " + tone + ".\\n" +
+      "Learning method: " + LEARNING_MODE_INSTRUCTIONS[learningMode] + "\\n" +
+      "Reference preference: " + REFERENCE_STYLE_INSTRUCTIONS[referenceStyle] + "\\n" +
+      (customNote ? "Additional user direction: " + customNote + "\\n" : "") +
+      "\\nPURPOSE: Explain what the book is really saying, why its ideas matter, and how to use the strongest lessons in ordinary life. This is an original educational overview, not a replacement for reading the full book.\\n" +
+      "\\nBOOK IDENTIFICATION AND HONESTY:\\n" +
+      "- Identify the intended work and author only when confident. If several books share the title or the work cannot be identified, say so clearly and do not mix details.\\n" +
+      "- Do not pretend to have checked a particular edition, translation, page, or chapter.\\n" +
+      "- Never invent exact chapter titles, page numbers, statistics, experiments, case studies, quotations, or biographical details.\\n" +
+      "- Do not reproduce long or distinctive passages. Summarize and explain in original language.\\n" +
+      "- Separate the author's central argument from your interpretation. State limitations fairly.\\n" +
+      "- Never create fake citations, ISBNs, DOIs, publisher details, or URLs. Include sources only when confidently known; otherwise say bibliographic verification is needed.\\n" +
+      "\\nTEACHING METHOD:\\n" +
+      "- Start with a compelling but honest hook. State the central message in one simple sentence, then unpack it with a familiar analogy.\\n" +
+      "- Explain 5–8 important ideas one by one. For each: plain meaning, why it matters, a relatable example, and how to apply it.\\n" +
+      "- Show how the ideas connect; avoid disconnected generic advice.\\n" +
+      "- Add common misunderstandings, limitations, a practical action plan, a memorable recap, and reflection questions with short suggested answers.\\n" +
+      "- Avoid filler, repeated claims, generic praise, clickbait, and exaggerated promises. Use short paragraphs and meaningful Markdown headings.\\n" +
+      "- Design for first-read clarity, but never promise guaranteed mastery.\\n" +
+      "\\nREQUIRED SECTIONS (translate headings naturally): A compelling opening and identification; The Book in One Minute; Central Message; The Book Explained Simply; 5–8 Key Ideas; How the Ideas Fit Together; Misunderstandings and Limitations; Practical Action Plan; Memorable Recap; Reflection Questions with Suggested Answers; References or Further Reading only when known and relevant.\\n\\n" +
+      "Return JSON only with title, author, genre, tableOfContents (5–8 headings), language, content (complete original guide in Markdown), and summary (concise central message).";
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+    headersSent = true;
+    res.write(": connected\\n\\n");
+
+    let clientDisconnected = false;
+    res.on("close", () => {
+      if (!res.writableEnded) clientDisconnected = true;
+    });
+
+    heartbeat = setInterval(() => {
+      if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\\n\\n");
+    }, 5000);
+
+    const stream = await withRetry(() =>
+      ai.models.generateContentStream({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              author: { type: Type.STRING },
+              genre: { type: Type.STRING },
+              tableOfContents: { type: Type.ARRAY, items: { type: Type.STRING } },
+              language: { type: Type.STRING },
+              content: { type: Type.STRING },
+              summary: { type: Type.STRING },
+            },
+            required: ["title", "author", "genre", "tableOfContents", "language", "content", "summary"],
+          },
+        },
+      })
+    );
+
+    let fullText = "";
+    for await (const chunk of stream) {
+      if (clientDisconnected) break;
+      const chunkText = chunk.text ?? "";
+      if (chunkText) {
+        fullText += chunkText;
+        res.write("data: " + JSON.stringify({ type: "delta", text: chunkText }) + "\\n\\n");
+        res.write("data: " + JSON.stringify({ type: "progress", length: fullText.length }) + "\\n\\n");
+      }
+    }
+
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      heartbeat = null;
+    }
+    if (clientDisconnected) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
+    const trimmed = fullText.trim();
+    if (!trimmed) {
+      res.write("data: " + JSON.stringify({ type: "error", error: "The book insights response was empty. Please try again." }) + "\\n\\n");
+      res.end();
+      return;
+    }
+
+    const parsed = parseModelJson<{
+      title: string;
+      author: string;
+      genre: string;
+      tableOfContents: string[];
+      language: string;
+      content: string;
+      summary: string;
+    }>(trimmed);
+    res.write("data: " + JSON.stringify({ type: "result", data: parsed }) + "\\n\\n");
+    res.end();
+  } catch (error) {
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      heartbeat = null;
+    }
+    const status = extractErrorStatus(error);
+    const message = extractErrorMessage(error);
+    console.error("Error generating book insights:", message);
+    if (headersSent) {
+      if (!res.writableEnded) {
+        res.write("data: " + JSON.stringify({ type: "error", error: message }) + "\\n\\n");
         res.end();
       }
     } else {
