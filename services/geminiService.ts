@@ -37,6 +37,7 @@ export const generateBookStructure = async (
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
       customNote: config?.customNote,
+      mathMode: config?.mathMode ?? "automatic",
     }),
     signal,
   });
@@ -67,6 +68,7 @@ export const generateChapterContent = async (
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       customNote: config?.customNote,
+      mathMode: config?.mathMode ?? "automatic",
     }),
     signal,
   });
