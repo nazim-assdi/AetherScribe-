@@ -4,6 +4,7 @@ import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, C
 import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
+import EditorialStudio from './components/EditorialStudio';
 
 declare global {
   interface Window {
@@ -164,6 +165,8 @@ const App: React.FC = () => {
   const [readerWidth, setReaderWidth] = useState<'comfortable' | 'wide'>('comfortable');
   const [bookConfig, setBookConfig] = useState<BookConfig>(savedWorkspace?.bookConfig ?? savedWorkspace?.book.config ?? DEFAULT_BOOK_CONFIG);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
+  const [showEditorialStudio, setShowEditorialStudio] = useState(false);
+  const [editorialInitialPassage, setEditorialInitialPassage] = useState('');
   const [isApiKeyOpen, setIsApiKeyOpen] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
@@ -227,6 +230,12 @@ const App: React.FC = () => {
   const cancelChapterEdit = () => {
     setEditingChapterId(null);
     setChapterDraft('');
+  };
+
+  const openEditorialStudio = () => {
+    const selectedText = window.getSelection()?.toString().trim() ?? '';
+    setEditorialInitialPassage(selectedText.slice(0, 15000));
+    setShowEditorialStudio(true);
   };
 
   const saveDesktopApiKey = async () => {
@@ -621,6 +630,11 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         </div>
         
         <div className="flex items-center gap-4">
+          {book && status !== GenerationState.GENERATING_CONTENT && status !== GenerationState.GENERATING_TOC && (
+            <Button onClick={openEditorialStudio} variant="secondary" className="whitespace-nowrap">
+              Editorial Studio
+            </Button>
+          )}
           {window.aetherDesktop && (
             <Button onClick={() => { setApiKeyError(null); setIsApiKeyOpen(true); }} variant="secondary" className="whitespace-nowrap">
               {apiKeyConfigured ? 'API Key' : 'Set API Key'}
@@ -690,6 +704,22 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         onChange={setBookConfig}
         onClose={() => setIsConfigOpen(false)}
       />
+
+      {showEditorialStudio && book && (
+        <EditorialStudio
+          book={book}
+          initialPassage={editorialInitialPassage}
+          onClose={() => setShowEditorialStudio(false)}
+          onUpdateChapter={(chapterId, chapterContent) => {
+            setBook((previous) => previous ? {
+              ...previous,
+              chapters: previous.chapters.map((chapter) => chapter.id === chapterId
+                ? { ...chapter, content: chapterContent }
+                : chapter),
+            } : null);
+          }}
+        />
+      )}
 
       {/* Main Viewport */}
       <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
