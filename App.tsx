@@ -980,7 +980,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
 
                 {status === GenerationState.ERROR && (
                   <div className="mt-10 p-5 bg-red-500/5 border border-red-500/20 rounded-2xl animate-in zoom-in-95 duration-300">
-                    <p className="text-red-400 text-sm font-black mb-2">Generation Stopped</p>
+                    <p className="text-amber-400 text-sm font-black mb-2">Generation Paused</p>
                     <p className="text-zinc-400 text-xs leading-relaxed mb-4">
                       {errorMessage || 'An error occurred while generating the book.'}
                     </p>
