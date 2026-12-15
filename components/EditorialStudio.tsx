@@ -12,6 +12,7 @@ type EditorialTab = "overview" | "issues" | "continuity" | "sources" | "polish";
 
 interface EditorialStudioProps {
   book: Book;
+  language: string;
   initialPassage?: string;
   onClose: () => void;
   onUpdateChapter: (chapterId: string, content: string) => void;
@@ -50,6 +51,7 @@ function findRepeatedParagraphs(book: Book): number {
 
 const EditorialStudio: React.FC<EditorialStudioProps> = ({
   book,
+  language,
   initialPassage = "",
   onClose,
   onUpdateChapter,
@@ -97,7 +99,7 @@ const EditorialStudio: React.FC<EditorialStudioProps> = ({
     setPolishResult(null);
     setNotice("");
     try {
-      const result = await polishPassage(book.title, selectedChapter.title, "the manuscript's original language", passage.trim());
+      const result = await polishPassage(book.title, selectedChapter.title, language, passage.trim());
       setPolishResult(result);
     } catch (error) {
       setPolishError(error instanceof Error ? error.message : "The passage could not be polished.");
@@ -108,14 +110,15 @@ const EditorialStudio: React.FC<EditorialStudioProps> = ({
 
   const acceptPolish = () => {
     if (!selectedChapter || !polishResult || !passage.trim()) return;
-    const index = selectedChapter.content.indexOf(passage);
+    const targetPassage = passage.trim();
+    const index = selectedChapter.content.indexOf(targetPassage);
     if (index < 0) {
       setPolishError("The original passage no longer matches this chapter. Copy the current passage into the editor and try again.");
       return;
     }
     const updated = selectedChapter.content.slice(0, index) +
       polishResult.revisedText +
-      selectedChapter.content.slice(index + passage.length);
+      selectedChapter.content.slice(index + targetPassage.length);
     onUpdateChapter(selectedChapter.id, updated);
     setPassage(polishResult.revisedText);
     setPolishResult(null);
@@ -124,6 +127,66 @@ const EditorialStudio: React.FC<EditorialStudioProps> = ({
 
   const highIssues = report?.issues.filter((issue) => issue.severity === "high").length ?? 0;
   const mediumIssues = report?.issues.filter((issue) => issue.severity === "medium").length ?? 0;
+
+  const downloadQualityReport = () => {
+    if (!report) return;
+    const lines = [
+      "AETHERSCRIBE — FINAL MANUSCRIPT QUALITY REPORT",
+      "Title: " + book.title,
+      "Author: " + book.author,
+      "Genre: " + book.genre,
+      "Generated: " + new Date().toLocaleString(),
+      "",
+      "OVERALL EDITORIAL SCORE: " + report.overallScore + "/100",
+      report.executiveSummary,
+      "",
+      "CHAPTER ASSESSMENTS",
+      ...report.chapterReviews.flatMap((chapter) => [
+        chapter.chapterTitle + " — " + chapter.score + "/100",
+        chapter.summary,
+        "Strengths: " + chapter.strengths.join("; "),
+        "Concerns: " + chapter.concerns.join("; "),
+        "Next step: " + chapter.nextStep,
+        "",
+      ]),
+      "EDITORIAL FINDINGS",
+      ...report.issues.flatMap((issue) => [
+        "[" + issue.severity.toUpperCase() + "] " + issue.category + " — " + issue.chapterTitle,
+        issue.excerpt ? "Excerpt: " + issue.excerpt : "",
+        issue.explanation,
+        "Suggestion: " + issue.suggestion,
+        "",
+      ]),
+      "CONTINUITY CHECKS",
+      ...report.continuityChecks.flatMap((check) => [
+        "[" + check.severity.toUpperCase() + "] " + check.kind + " — " + check.subject,
+        check.observations,
+        check.concern ? "Potential conflict: " + check.concern : "",
+        "",
+      ]),
+      "SOURCE & CITATION DESK",
+      "External source verification was not performed by this report.",
+      ...report.sourceChecks.flatMap((source) => [
+        "[" + source.status + "] " + source.chapterTitle,
+        "Claim: " + source.claim,
+        source.citedSource ? "Cited source: " + source.citedSource : "",
+        source.explanation,
+        "Next step: " + source.nextStep,
+        "",
+      ]),
+      "",
+      "NOTE: AI-assisted editorial recommendations. Human review and external fact-checking remain necessary.",
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = book.title.replace(/[^a-z0-9_-]+/gi, "_").slice(0, 70) + "_Quality_Report.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="no-print fixed inset-0 z-[120] flex flex-col bg-zinc-950 text-zinc-100" role="dialog" aria-modal="true" aria-labelledby="editorial-studio-title">
@@ -140,6 +203,11 @@ const EditorialStudio: React.FC<EditorialStudioProps> = ({
           <button type="button" onClick={runAudit} disabled={auditBusy || book.chapters.length === 0} className="min-h-10 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">
             {auditBusy ? "Reviewing manuscript…" : report ? "Run audit again" : "Run full manuscript audit"}
           </button>
+          {report && (
+            <button type="button" onClick={downloadQualityReport} className="min-h-10 rounded-xl border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800">
+              Export quality report
+            </button>
+          )}
           <button type="button" onClick={onClose} className="min-h-10 rounded-xl border border-zinc-700 px-3 py-2 text-sm font-semibold text-zinc-300 transition hover:bg-zinc-800" aria-label="Close Editorial Studio">✕</button>
         </div>
       </header>
@@ -357,8 +425,14 @@ const EditorialStudio: React.FC<EditorialStudioProps> = ({
                       <p className="text-xs font-semibold text-zinc-300">Editorial rationale</p>
                       <p className="mt-1 text-sm leading-6 text-zinc-400">{polishResult.rationale}</p>
                     </div>
+                    {polishResult.preservedDetails.length > 0 && (
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
+                        <p className="text-xs font-semibold text-zinc-300">Details preserved</p>
+                        <p className="mt-2 text-xs leading-5 text-zinc-400">{polishResult.preservedDetails.join(" · ")}</p>
+                      </div>
+                    )}
                     {polishResult.watchouts.length > 0 && <div className="text-xs leading-5 text-amber-200">Review carefully: {polishResult.watchouts.join(" · ")}</div>}
-                    <button type="button" onClick={acceptPolish} disabled={!selectedChapter?.content.includes(passage)} className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">Accept and update chapter</button>
+                    <button type="button" onClick={acceptPolish} disabled={!selectedChapter?.content.includes(passage.trim())} className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">Accept and update chapter</button>
                     <button type="button" onClick={() => setPolishResult(null)} className="w-full rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800">Keep original</button>
                   </>
                 )}
