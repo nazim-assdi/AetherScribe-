@@ -12,6 +12,95 @@ const MATH_MODE_LABELS: Record<BookConfig['mathMode'], string> = {
   minimal: 'Minimal Math',
 };
 
+const LEARNING_MODE_LABELS: Record<BookConfig['learningMode'], string> = {
+  'one-pass': 'One-Pass Mastery',
+  'deep-dive': 'Deep Understanding',
+  narrative: 'Story-Led Learning',
+};
+
+const REFERENCE_STYLE_LABELS: Record<BookConfig['referenceStyle'], string> = {
+  balanced: 'Balanced',
+  academic: 'Academic',
+  beginner: 'Beginner-Friendly',
+};
+
+const PAGE_PADDING_CLASSES: Record<BookConfig['pageMargin'], string> = {
+  compact: 'p-8 md:p-12',
+  standard: 'p-10 md:p-16',
+  wide: 'p-12 md:p-20',
+};
+
+const PRINT_MARGIN_CM: Record<BookConfig['pageMargin'], string> = {
+  compact: '1.6cm 1.8cm 1.8cm',
+  standard: '2.2cm 2.4cm 2.2cm',
+  wide: '2.7cm 2.8cm 2.7cm',
+};
+
+const formatInlineText = (value: string): React.ReactNode[] => {
+  const tokens = value.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*)/g);
+  return tokens.map((token, index) => {
+    if ((token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))) {
+      return <strong key={index} className="font-semibold text-inherit">{token.slice(2, -2)}</strong>;
+    }
+    if (token.startsWith('*') && token.endsWith('*')) {
+      return <em key={index}>{token.slice(1, -1)}</em>;
+    }
+    return token;
+  });
+};
+
+const renderChapterContent = (raw: string): React.ReactNode[] => {
+  const blocks = raw.replace(/\r/g, '').split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean);
+  let inReferences = false;
+
+  return blocks.map((block, index) => {
+    const headingMatch = block.match(/^#{1,3}\s+(.+)$/);
+    const plainHeading = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)$/i.test(block);
+    if (headingMatch || plainHeading) {
+      const heading = headingMatch ? headingMatch[1] : block;
+      inReferences = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)/i.test(heading);
+      return (
+        <h3 key={index} className={`chapter-section-heading title-font text-2xl md:text-[1.7rem] font-bold mt-10 mb-4 pb-2 border-b border-zinc-200/80 ${inReferences ? 'references-heading' : ''}`}>
+          {formatInlineText(heading.replace(/^\*\*|\*\*$/g, ''))}
+        </h3>
+      );
+    }
+
+    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+    const isBulletList = lines.length > 0 && lines.every((line) => /^[-*•]\s+/.test(line));
+    const isNumberedList = lines.length > 0 && lines.every((line) => /^\d+[.)]\s+/.test(line));
+
+    if (isBulletList || isNumberedList) {
+      const ListTag = isBulletList ? 'ul' : 'ol';
+      return (
+        <ListTag key={index} className={`chapter-list ${isNumberedList ? 'list-decimal' : 'list-disc'} pl-7 my-5 space-y-2.5 text-[0.96em]`}>
+          {lines.map((line, lineIndex) => (
+            <li key={lineIndex} className="pl-1">{formatInlineText(line.replace(/^([-*•]|\d+[.)])\s+/, ''))}</li>
+          ))}
+        </ListTag>
+      );
+    }
+
+    if (/^(key idea|main idea|remember|মূল কথা|মনে রাখুন|মনে রাখবে|সারকথা)\s*[:—-]/i.test(block)) {
+      return (
+        <div key={index} className="chapter-key-idea my-6 rounded-xl border-l-4 border-indigo-500 bg-indigo-50/70 px-5 py-4 text-[0.96em] leading-relaxed">
+          {formatInlineText(block)}
+        </div>
+      );
+    }
+
+    if (inReferences) {
+      return <p key={index} className="reference-entry text-[0.88em] leading-relaxed pl-4 border-l-2 border-zinc-200 mb-3">{formatInlineText(block)}</p>;
+    }
+
+    if (block.startsWith('>')) {
+      return <blockquote key={index} className="my-6 border-l-4 border-zinc-300 pl-5 italic text-zinc-600">{formatInlineText(block.replace(/^>\s?/, ''))}</blockquote>;
+    }
+
+    return <p key={index} className="chapter-paragraph mb-5">{lines.map((line, lineIndex) => <React.Fragment key={lineIndex}>{lineIndex > 0 && <br />}{formatInlineText(line)}</React.Fragment>)}</p>;
+  });
+};
+
 const App: React.FC = () => {
   const [topic, setTopic] = useState('');
   const [status, setStatus] = useState<GenerationState>(GenerationState.IDLE);
@@ -26,6 +115,8 @@ const App: React.FC = () => {
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
+  const displayConfig = book?.config ?? bookConfig;
+  const pagePaddingClass = PAGE_PADDING_CLASSES[displayConfig.pageMargin ?? 'standard'];
 
   const startWriting = async () => {
     if (!topic.trim()) return;
@@ -111,11 +202,17 @@ const App: React.FC = () => {
 
   const handlePrint = () => {
     setShowPrintTip(true);
-    // Give user 2 seconds to read the tip before opening print dialog
     setTimeout(() => {
       setShowPrintTip(false);
+      const printStyle = document.createElement('style');
+      printStyle.setAttribute('data-aetherscribe-print-settings', 'true');
+      const margin = PRINT_MARGIN_CM[displayConfig.pageMargin ?? 'standard'];
+      printStyle.textContent = `@media print { @page { size: A4; margin: ${margin}; } }`;
+      document.head.appendChild(printStyle);
+      window.addEventListener('afterprint', () => printStyle.remove(), { once: true });
       window.print();
-    }, 2000);
+      printStyle.remove();
+    }, 900);
   };
 
   const downloadAsText = () => {
@@ -290,6 +387,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
               <span aria-hidden="true">·</span>
               <span><span className="text-zinc-200 font-medium">{bookConfig.chapterCount}</span> Chapters</span>
               <span aria-hidden="true">·</span>
+              <span>Learn: <span className="text-zinc-200 font-medium">{LEARNING_MODE_LABELS[bookConfig.learningMode]}</span></span>
+              <span aria-hidden="true">·</span>
               <span>Math: <span className="text-zinc-200 font-medium">{MATH_MODE_LABELS[bookConfig.mathMode]}</span></span>
               <span aria-hidden="true">·</span>
               <button
@@ -334,9 +433,15 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                   <span aria-hidden="true"> · </span>
                   <span>{(book?.config ?? bookConfig).targetAudience}</span>
                   <span aria-hidden="true"> · </span>
-                  <span>{(book?.config ?? bookConfig).chapterCount} Chapters</span>
+                  <span>{displayConfig.chapterCount} Chapters</span>
                   <span aria-hidden="true"> · </span>
-                  <span>Math: {MATH_MODE_LABELS[(book?.config ?? bookConfig).mathMode ?? 'automatic']}</span>
+                  <span>Learn: {LEARNING_MODE_LABELS[displayConfig.learningMode ?? 'one-pass']}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>Math: {MATH_MODE_LABELS[displayConfig.mathMode ?? 'automatic']}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>Sources: {REFERENCE_STYLE_LABELS[displayConfig.referenceStyle ?? 'balanced']}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>Margins: {displayConfig.pageMargin ?? 'standard'}</span>
                 </div>
                 
                 <div className="space-y-8">
@@ -392,7 +497,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
             <div className="flex-1 w-full flex justify-center">
               <div 
                 ref={bookRef}
-                className="book-container bg-[#fefdfa] text-zinc-900 shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm p-12 md:p-24 w-full max-w-[850px] book-font relative transition-all duration-700 min-h-[1000px]"
+                className={`book-container bg-[#fefdfa] text-zinc-900 shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm ${pagePaddingClass} w-full max-w-[850px] book-font relative transition-all duration-500 min-h-[1000px]`}
               >
                 {!book && status === GenerationState.GENERATING_TOC && (
                   <div className="flex flex-col items-center justify-center h-[60vh] text-zinc-300">
@@ -412,7 +517,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                 {book && (
                   <div className="animate-in fade-in duration-1000">
                     {/* Professional Title Page */}
-                    <div className="text-center py-40 mb-40 flex flex-col items-center justify-center border-b-8 border-double border-zinc-100">
+                    <div className="book-title-page text-center py-40 mb-40 flex flex-col items-center justify-center border-b-8 border-double border-zinc-100">
                       <div className="w-16 h-16 bg-zinc-900 text-white rounded-full flex items-center justify-center mb-16 opacity-10">
                          <span className="text-3xl title-font font-bold">A</span>
                       </div>
@@ -423,7 +528,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                     </div>
 
                     {/* Table of Contents */}
-                    <div className="page-break py-24 mb-40">
+                    <div className="book-toc page-break py-24 mb-40">
                       <h2 className="text-4xl title-font mb-24 text-center italic font-bold">Table of Contents</h2>
                       <div className="max-w-md mx-auto">
                         <ul className="space-y-8">
@@ -433,7 +538,6 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                               <span className="text-xl flex-1 border-b border-dotted border-zinc-200 pb-1 leading-relaxed text-zinc-800">
                                 {title}
                               </span>
-                              <span className="text-zinc-400 pb-1 font-serif italic text-lg">{idx * 12 + 1}</span>
                             </li>
                           ))}
                         </ul>
@@ -442,7 +546,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
 
                     {/* Chapters */}
                     {book.chapters.map((chapter, idx) => (
-                      <div key={chapter.id} className="page-break pt-24 mb-40 last:mb-0 relative">
+                      <div key={chapter.id} className="chapter-page page-break pt-24 mb-40 last:mb-0 relative">
                         <div className="chapter-title-container mb-24 text-center">
                           <p className="text-zinc-400 uppercase tracking-[0.5em] text-[10px] mb-6 font-bold">Chapter {idx + 1}</p>
                           <h2 className="text-5xl md:text-6xl title-font font-bold leading-tight tracking-tight">{chapter.title}</h2>
@@ -450,10 +554,8 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                              <div className="w-2 h-2 rounded-full bg-zinc-100"></div>
                           </div>
                         </div>
-                        <div className="chapter-body space-y-10 leading-[2.1] text-xl book-font whitespace-pre-wrap">
-                          <div className="first-letter:text-8xl first-letter:font-bold first-letter:float-left first-letter:mr-4 first-letter:mt-3 first-letter:title-font first-letter:text-zinc-900 first-letter:leading-none">
-                            {chapter.content}
-                          </div>
+                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]">
+                          {renderChapterContent(chapter.content)}
                         </div>
                         
                         {/* On-screen page number for preview */}
@@ -462,6 +564,11 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                         </div>
                       </div>
                     ))}
+
+                    {/* One shared footer keeps print pagination clean. */}
+                    <div className="hidden print:flex print-footer">
+                      <div className="page-number"></div>
+                    </div>
 
                     {/* Writing In Progress Indicator */}
                     {status === GenerationState.GENERATING_CONTENT && (
@@ -484,10 +591,6 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                       </div>
                     )}
 
-                    {/* Automatic Print Footer (Invisible on screen) */}
-                    <div className="hidden print:flex print-footer">
-                      <div className="page-number"></div>
-                    </div>
                   </div>
                 )}
               </div>
