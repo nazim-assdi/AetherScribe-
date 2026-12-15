@@ -112,6 +112,10 @@ const App: React.FC = () => {
   const [isCopied, setIsCopied] = useState(false);
   const [showPrintTip, setShowPrintTip] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [readerFontSize, setReaderFontSize] = useState(17);
+  const [readerLineHeight, setReaderLineHeight] = useState(1.95);
+  const [readerTheme, setReaderTheme] = useState<'paper' | 'sepia' | 'night'>('paper');
+  const [readerWidth, setReaderWidth] = useState<'comfortable' | 'wide'>('comfortable');
   const [bookConfig, setBookConfig] = useState<BookConfig>(DEFAULT_BOOK_CONFIG);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const stopWritingRef = useRef(false);
@@ -185,6 +189,10 @@ const App: React.FC = () => {
         title: structure.title,
         author: structure.author,
         genre: structure.genre,
+        subtitle: structure.subtitle,
+        bookPromise: structure.bookPromise,
+        centralQuestion: structure.centralQuestion,
+        chapterPlans: structure.chapterPlans,
         tableOfContents: structure.tableOfContents,
         chapters: [],
         config: activeConfig,
@@ -216,6 +224,7 @@ const App: React.FC = () => {
             chapterNumber: chapterIndex + 1,
             totalChapters: structure.tableOfContents.length,
             nextChapterTitle,
+            chapterPlan: structure.chapterPlans?.[chapterIndex],
           }
         );
 
@@ -615,10 +624,38 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
             </aside>
 
             {/* Book Preview */}
-            <div className="flex-1 w-full flex justify-center">
+            <div className="flex-1 w-full flex flex-col items-center">
+              {book && (
+                <div className="no-print mb-4 w-full max-w-[1040px] rounded-2xl border border-zinc-800 bg-zinc-900/90 px-4 py-3 shadow-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300">Reading view</p>
+                      <p className="text-xs text-zinc-500">Adjust the manuscript to your reading comfort.</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center rounded-xl border border-zinc-700 bg-zinc-950/60 p-1" aria-label="Text size">
+                        <button type="button" onClick={() => setReaderFontSize(size => Math.max(14, size - 1))} disabled={readerFontSize <= 14} aria-label="Decrease text size" className="h-8 w-9 rounded-lg text-sm font-bold text-zinc-300 hover:bg-zinc-800 disabled:opacity-30">A−</button>
+                        <span className="min-w-10 text-center text-[11px] tabular-nums text-zinc-500">{readerFontSize}px</span>
+                        <button type="button" onClick={() => setReaderFontSize(size => Math.min(22, size + 1))} disabled={readerFontSize >= 22} aria-label="Increase text size" className="h-8 w-9 rounded-lg text-sm font-bold text-zinc-300 hover:bg-zinc-800 disabled:opacity-30">A+</button>
+                      </div>
+                      <div className="flex items-center rounded-xl border border-zinc-700 bg-zinc-950/60 p-1" aria-label="Reading theme">
+                        {([['paper', 'Paper'], ['sepia', 'Sepia'], ['night', 'Night']] as const).map(([value, label]) => (
+                          <button key={value} type="button" onClick={() => setReaderTheme(value)} aria-pressed={readerTheme === value} className={`rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors ${readerTheme === value ? 'bg-indigo-500/20 text-indigo-200' : 'text-zinc-400 hover:text-zinc-100'}`}>{label}</button>
+                        ))}
+                      </div>
+                      <div className="flex items-center rounded-xl border border-zinc-700 bg-zinc-950/60 p-1" aria-label="Line spacing">
+                        <button type="button" onClick={() => setReaderLineHeight(1.7)} aria-pressed={readerLineHeight === 1.7} className={`rounded-lg px-2.5 py-2 text-[11px] font-semibold ${readerLineHeight === 1.7 ? 'bg-indigo-500/20 text-indigo-200' : 'text-zinc-400 hover:text-zinc-100'}`}>Compact</button>
+                        <button type="button" onClick={() => setReaderLineHeight(1.95)} aria-pressed={readerLineHeight === 1.95} className={`rounded-lg px-2.5 py-2 text-[11px] font-semibold ${readerLineHeight === 1.95 ? 'bg-indigo-500/20 text-indigo-200' : 'text-zinc-400 hover:text-zinc-100'}`}>Relaxed</button>
+                      </div>
+                      <button type="button" onClick={() => setReaderWidth(width => width === 'comfortable' ? 'wide' : 'comfortable')} aria-pressed={readerWidth === 'wide'} className="rounded-xl border border-zinc-700 bg-zinc-950/60 px-3 py-2 text-[11px] font-semibold text-zinc-300 hover:border-indigo-500/60 hover:text-white">{readerWidth === 'wide' ? 'Wide page' : 'Comfort width'}</button>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div 
                 ref={bookRef}
-                className={`book-container bg-[#fefdfa] text-zinc-900 shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm ${pagePaddingClass} w-full max-w-[850px] book-font relative transition-all duration-500 min-h-[1000px]`}
+                style={{ maxWidth: readerWidth === 'wide' ? '1040px' : '850px' }}
+                className={`book-container reader-page reader-theme-${readerTheme} shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm ${pagePaddingClass} w-full max-w-none book-font relative transition-all duration-500 min-h-[1000px]`}
               >
                 {!book && status === GenerationState.GENERATING_TOC && (
                   <div className="flex flex-col items-center justify-center h-[60vh] text-zinc-300">
@@ -642,11 +679,20 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                       <div className="w-16 h-16 bg-zinc-900 text-white rounded-full flex items-center justify-center mb-16 opacity-10">
                          <span className="text-3xl title-font font-bold">A</span>
                       </div>
-                      <h1 className="text-6xl md:text-8xl font-bold title-font mb-12 leading-[1.05] tracking-tight">{book.title}</h1>
+                      <h1 className="text-6xl md:text-8xl font-bold title-font mb-6 leading-[1.05] tracking-tight">{book.title}</h1>
+                      {book.subtitle && <p className="max-w-2xl text-lg md:text-2xl italic leading-relaxed text-zinc-500 mb-10">{book.subtitle}</p>}
                       <div className="w-32 h-0.5 bg-zinc-800 mb-12"></div>
                       <p className="text-3xl uppercase tracking-[0.3em] font-light italic text-zinc-500">By {book.author}</p>
                       <div className="mt-40 text-zinc-400 uppercase tracking-[0.5em] text-[10px] border border-zinc-100 px-6 py-2 rounded-full">{book.genre}</div>
                     </div>
+
+                    {(book.bookPromise || book.centralQuestion) && (
+                      <div className="book-opening-note page-break min-h-[55vh] flex flex-col justify-center py-24 mb-20 max-w-2xl mx-auto">
+                        <p className="text-xs font-bold uppercase tracking-[0.28em] text-zinc-400 mb-8">A note before you begin</p>
+                        {book.bookPromise && <p className="title-font text-3xl md:text-4xl leading-relaxed mb-12">{book.bookPromise}</p>}
+                        {book.centralQuestion && <blockquote className="border-l-4 border-zinc-300 pl-6 text-xl md:text-2xl italic leading-relaxed text-zinc-500">{book.centralQuestion}</blockquote>}
+                      </div>
+                    )}
 
                     {/* Table of Contents */}
                     <div className="book-toc page-break py-24 mb-40">
@@ -674,8 +720,11 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                           <div className="mt-8 flex justify-center">
                              <div className="w-2 h-2 rounded-full bg-zinc-100"></div>
                           </div>
+                          {creationMode === 'full-book' && book.chapterPlans?.[idx]?.purpose && (
+                            <p className="mx-auto mt-6 max-w-xl text-sm md:text-base italic leading-relaxed text-zinc-500">{book.chapterPlans[idx].purpose}</p>
+                          )}
                         </div>
-                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]">
+                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
                           {renderChapterContent(chapter.content)}
                         </div>
                         
@@ -698,7 +747,7 @@ ${book.chapters.map((c, i) => `\n\nChapter ${i + 1}: ${c.title}\n\n${c.content}`
                             Live
                           </span>
                         </div>
-                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]">
+                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
                           {liveChapterContent
                             ? renderChapterContent(liveChapterContent)
                             : <p className="text-zinc-400 italic">Preparing the first lines...</p>}
