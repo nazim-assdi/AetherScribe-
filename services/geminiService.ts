@@ -38,6 +38,8 @@ export const generateBookStructure = async (
       chapterCount: config?.chapterCount,
       customNote: config?.customNote,
       mathMode: config?.mathMode ?? "automatic",
+      learningMode: config?.learningMode ?? "one-pass",
+      referenceStyle: config?.referenceStyle ?? "balanced",
     }),
     signal,
   });
@@ -69,6 +71,8 @@ export const generateChapterContent = async (
       targetAudience: config?.targetAudience,
       customNote: config?.customNote,
       mathMode: config?.mathMode ?? "automatic",
+      learningMode: config?.learningMode ?? "one-pass",
+      referenceStyle: config?.referenceStyle ?? "balanced",
     }),
     signal,
   });
