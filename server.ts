@@ -257,6 +257,8 @@ const FULL_BOOK_CRAFT_RULES = [
   "For narrative nonfiction: use a truthful narrative thread, verified cases, and clear context. Never invent a composite case and present it as real; label hypothetical illustrations plainly.",
   "For instructional nonfiction: make difficult ideas approachable through a concrete question, simple explanation, worked example, common mistake, and useful takeaway. Keep the prose engaging without burying the teaching.",
   "Build variety across chapters: alternate explanation, story, example, evidence, reflection, and application when the subject supports it. Do not repeat the same chapter template mechanically.",
+  "Give each chapter a distinct intellectual or emotional job. Later chapters should deepen, challenge, complicate, or apply earlier ideas rather than paraphrase them.",
+  "Use recurring questions, images, terms, or motifs only when they deepen meaning; never force a repeated symbol into every chapter.",
   "End chapters with a meaningful discovery, consequence, decision, image, or question that feels earned. The next chapter should deepen or transform the reader's understanding.",
   "Make the final chapter feel like a genuine destination: bring the book's central question to a satisfying resolution and leave the reader with a memorable way to carry the ideas forward."
 ].join("\n- ");
@@ -326,6 +328,9 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
     - For fiction, use a coherent narrative arc instead of imposing a textbook sequence.
+    - Give the book a specific subtitle, a one-sentence reader promise, and one central question that the complete book will answer.
+    - Create a distinct chapter blueprint for every TOC entry: purpose, keyQuestion, readerTransformation, and continuityNote. Every title must match its TOC title exactly.
+    - Build meaningful dependencies between chapters. Each chapter should use what came before and prepare something necessary for what follows.
     - Never create a chapter solely to inflate the chapter count.
     - Make every chapter title specific, evocative, and intriguing without becoming clickbait or hiding what the chapter is about.
     - Design a strong opening that earns attention, a middle that progressively rewards curiosity, and an ending that creates a natural desire to continue.
@@ -339,7 +344,10 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     2. Design a deep, meaningful book structure in that same language tailored to the requested writing tone ("${tone}") and target audience ("${targetAudience}").
     3. The title must be sophisticated, evocative, and reflect the "${tone}" tone.
     4. The author name MUST be "Najim" (or "নাজিম" if the detected language is Bengali).
-    5. Table of contents must have EXACTLY ${chapterCount} chapters with a cohesive narrative arc (Introduction, Development, Deep Insight, Conclusion) suited to the requested tone and audience.
+    5. Table of contents must have EXACTLY ${chapterCount} chapters with a cohesive narrative arc suited to the requested genre, tone, and audience.
+    6. Return subtitle, bookPromise, and centralQuestion in the detected language; make them specific rather than generic.
+    7. Return exactly ${chapterCount} chapterPlans in the same order as tableOfContents. Every plan must include title, purpose, keyQuestion, readerTransformation, and continuityNote. Its title must match the corresponding TOC entry exactly.
+    8. Keep every plan distinct; do not make all chapters repeat the same lesson or use the same narrative device.
 
     Output JSON only. All content must be in the detected language.`,
         config: {
@@ -351,13 +359,30 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
               title: { type: Type.STRING },
               author: { type: Type.STRING },
               genre: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              bookPromise: { type: Type.STRING },
+              centralQuestion: { type: Type.STRING },
+              chapterPlans: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    purpose: { type: Type.STRING },
+                    keyQuestion: { type: Type.STRING },
+                    readerTransformation: { type: Type.STRING },
+                    continuityNote: { type: Type.STRING },
+                  },
+                  required: ["title", "purpose", "keyQuestion", "readerTransformation", "continuityNote"],
+                },
+              },
               tableOfContents: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
               },
               language: { type: Type.STRING },
             },
-            required: ["title", "author", "genre", "tableOfContents", "language"],
+            required: ["title", "author", "genre", "subtitle", "bookPromise", "centralQuestion", "chapterPlans", "tableOfContents", "language"],
           },
         },
       })
@@ -369,8 +394,44 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
       return;
     }
 
-    const parsed = parseModelJson(text);
-    res.json(parsed);
+    const parsed = parseModelJson<{
+      title: string;
+      author: string;
+      genre: string;
+      subtitle: string;
+      bookPromise: string;
+      centralQuestion: string;
+      chapterPlans: Array<{ title: string; purpose: string; keyQuestion: string; readerTransformation: string; continuityNote: string }>;
+      tableOfContents: string[];
+      language: string;
+    }>(text);
+    const tableOfContents = Array.isArray(parsed.tableOfContents)
+      ? parsed.tableOfContents.filter((title) => typeof title === "string" && title.trim()).map((title) => title.trim()).slice(0, chapterCount)
+      : [];
+    if (tableOfContents.length !== chapterCount) {
+      res.status(502).json({ error: "The outline did not contain the requested number of chapters. Please try generating it again." });
+      return;
+    }
+    const cleanText = (value: unknown, limit: number) => typeof value === "string" ? value.trim().slice(0, limit) : "";
+    const chapterPlans = tableOfContents.map((title, index) => {
+      const plan = Array.isArray(parsed.chapterPlans) ? parsed.chapterPlans[index] : undefined;
+      return {
+        title,
+        purpose: cleanText(plan?.purpose, 700),
+        keyQuestion: cleanText(plan?.keyQuestion, 400),
+        readerTransformation: cleanText(plan?.readerTransformation, 500),
+        continuityNote: cleanText(plan?.continuityNote, 500),
+      };
+    });
+    res.json({
+      ...parsed,
+      title: cleanText(parsed.title, 300) || topic,
+      subtitle: cleanText(parsed.subtitle, 300),
+      bookPromise: cleanText(parsed.bookPromise, 600),
+      centralQuestion: cleanText(parsed.centralQuestion, 400),
+      tableOfContents,
+      chapterPlans,
+    });
   } catch (error) {
     const status = extractErrorStatus(error);
     const message = extractErrorMessage(error);
@@ -429,6 +490,13 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
         : null;
     const nextChapterTitle =
       typeof chapterContext.nextChapterTitle === "string" ? chapterContext.nextChapterTitle.trim().slice(0, 300) : "";
+    const rawPlan = typeof chapterContext.chapterPlan === "object" && chapterContext.chapterPlan !== null
+      ? chapterContext.chapterPlan as Record<string, unknown>
+      : {};
+    const chapterPurpose = typeof rawPlan.purpose === "string" ? rawPlan.purpose.trim().slice(0, 700) : "";
+    const chapterKeyQuestion = typeof rawPlan.keyQuestion === "string" ? rawPlan.keyQuestion.trim().slice(0, 400) : "";
+    const readerTransformation = typeof rawPlan.readerTransformation === "string" ? rawPlan.readerTransformation.trim().slice(0, 500) : "";
+    const continuityNote = typeof rawPlan.continuityNote === "string" ? rawPlan.continuityNote.trim().slice(0, 500) : "";
     const chapterPositionInstruction =
       chapterNumber === 1
         ? "This is the opening chapter. Begin the reader's journey with a compelling, specific entry point and establish the central promise without spending pages on generic preamble."
@@ -446,6 +514,12 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Book genre or category: ${bookGenre || "Infer carefully from the subject and outline"}
   - Chapter position: ${chapterNumber !== null && totalChapters !== null ? `${chapterNumber} of ${totalChapters}` : "Not supplied"}
   - Chapter-specific direction: ${chapterPositionInstruction}
+  ${chapterPurpose ? `- This chapter's unique purpose: ${chapterPurpose}` : ""}
+  ${chapterKeyQuestion ? `- Central question to answer: ${chapterKeyQuestion}` : ""}
+  ${readerTransformation ? `- What should change for the reader by the end: ${readerTransformation}` : ""}
+  ${continuityNote ? `- Continuity design: ${continuityNote}` : ""}
+  - Treat the blueprint as an editorial contract, not text to repeat. Do not fully cover a later chapter's main subject early.
+  - Keep names, dates, narrative facts, terminology, assumptions, and claims consistent throughout the book.
   ${nextChapterTitle ? `- The next chapter is "${nextChapterTitle}". Create a natural bridge only when it serves the reader; do not summarize or spoil it.` : ""}
   ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
