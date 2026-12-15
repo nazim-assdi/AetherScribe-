@@ -1,0 +1,179 @@
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+const fs = require("node:fs/promises");
+const http = require("node:http");
+const net = require("node:net");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const APP_ID = "com.ntech.aetherscribe";
+const KEY_FILE = "gemini-api-key.enc";
+let mainWindow = null;
+let appPort = null;
+
+app.setAppUserModelId(APP_ID);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+async function keyFilePath() {
+  return path.join(app.getPath("userData"), KEY_FILE);
+}
+
+async function loadSavedApiKey() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    const encrypted = await fs.readFile(await keyFilePath());
+    const apiKey = safeStorage.decryptString(encrypted).trim();
+    if (!apiKey) return false;
+    process.env.GEMINI_API_KEY = apiKey;
+    return true;
+  } catch (error) {
+    if (error && error.code !== "ENOENT") {
+      console.error("Unable to read the encrypted API-key store.");
+    }
+    return false;
+  }
+}
+
+async function getAvailablePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      if (!address || typeof address === "string") {
+        probe.close();
+        reject(new Error("Unable to reserve a local application port."));
+        return;
+      }
+      const port = address.port;
+      probe.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+function waitForServer(port, timeoutMs = 30000) {
+  const startedAt = Date.now();
+  return new Promise((resolve, reject) => {
+    const retry = () => {
+      if (Date.now() - startedAt >= timeoutMs) {
+        reject(new Error("AetherScribe's local service did not start. Please restart the app."));
+        return;
+      }
+      setTimeout(check, 250);
+    };
+    const check = () => {
+      const request = http.get(
+        { hostname: "127.0.0.1", port, path: "/", timeout: 1200 },
+        (response) => {
+          response.resume();
+          if ((response.statusCode || 500) < 500) resolve();
+          else retry();
+        }
+      );
+      request.on("error", retry);
+      request.on("timeout", () => request.destroy());
+    };
+    check();
+  });
+}
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 960,
+    minWidth: 960,
+    minHeight: 680,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: "#18181b",
+    title: "AetherScribe",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://") || url.startsWith("mailto:")) shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const allowedOrigin = "http://127.0.0.1:" + appPort;
+    if (!url.startsWith(allowedOrigin)) event.preventDefault();
+  });
+
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("closed", () => { mainWindow = null; });
+  mainWindow.loadURL("http://127.0.0.1:" + appPort);
+}
+
+ipcMain.handle("aetherscribe:key-status", async () => {
+  return { configured: await loadSavedApiKey() };
+});
+
+ipcMain.handle("aetherscribe:key-save", async (_event, rawKey) => {
+  if (typeof rawKey !== "string" || rawKey.trim().length < 20) {
+    throw new Error("Enter a valid Gemini API key.");
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("Windows secure storage is unavailable. Restart Windows and try again.");
+  }
+
+  const apiKey = rawKey.trim();
+  const encrypted = safeStorage.encryptString(apiKey);
+  const destination = await keyFilePath();
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await fs.writeFile(destination, encrypted, { mode: 0o600 });
+  process.env.GEMINI_API_KEY = apiKey;
+  return { configured: true };
+});
+
+ipcMain.handle("aetherscribe:key-clear", async () => {
+  try {
+    await fs.unlink(await keyFilePath());
+  } catch (error) {
+    if (!error || error.code !== "ENOENT") throw error;
+  }
+  delete process.env.GEMINI_API_KEY;
+  return { configured: false };
+});
+
+app.on("second-instance", () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+app.whenReady().then(async () => {
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.AETHERSCRIBE_HOST = "127.0.0.1";
+    appPort = await getAvailablePort();
+    process.env.PORT = String(appPort);
+    await loadSavedApiKey();
+
+    const serverBundle = path.join(app.getAppPath(), "server.mjs");
+    await import(pathToFileURL(serverBundle).href);
+    await waitForServer(appPort);
+    createMainWindow();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown desktop startup error.";
+    console.error("AetherScribe startup failed:", message);
+    dialog.showErrorBox("AetherScribe could not start", message);
+    app.quit();
+  }
+});
+
+app.on("activate", () => {
+  if (BrowserWindow.getAllWindows().length === 0 && appPort) createMainWindow();
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
