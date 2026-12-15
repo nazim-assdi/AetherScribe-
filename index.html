@@ -4,7 +4,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AetherScribe - Professional AI Book Author</title>
+  <meta name="theme-color" content="#18181b">
+  <meta name="description" content="AetherScribe is an AI Literary Studio for creating complete books and thoughtful book insights.">
+  <title>AetherScribe — AI Literary Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,6 +25,64 @@
     }
     .title-font {
       font-family: 'Playfair Display', serif;
+    }
+
+    /* Reader themes are designed for long-form reading, not just a color swap. */
+    .reader-page {
+      --reader-bg: #fefdfa;
+      --reader-fg: #27272a;
+      --reader-border: #e4e4e7;
+      --reader-callout: #f4f4f5;
+      --reader-accent: #71717a;
+      background: var(--reader-bg) !important;
+      color: var(--reader-fg) !important;
+    }
+    .reader-theme-paper {
+      --reader-bg: #fefdfa;
+      --reader-fg: #27272a;
+      --reader-border: #e4e4e7;
+      --reader-callout: #f4f4f5;
+      --reader-accent: #71717a;
+    }
+    .reader-theme-sepia {
+      --reader-bg: #f3ead8;
+      --reader-fg: #433629;
+      --reader-border: #d8c9ae;
+      --reader-callout: #e9ddc7;
+      --reader-accent: #92754f;
+    }
+    .reader-theme-night {
+      --reader-bg: #191a1d;
+      --reader-fg: #e7e5e4;
+      --reader-border: #393a3f;
+      --reader-callout: #24262b;
+      --reader-accent: #8b8bca;
+    }
+    .reader-page .chapter-body,
+    .reader-page .chapter-paragraph,
+    .reader-page .chapter-title-container,
+    .reader-page .book-title-page,
+    .reader-page .book-toc,
+    .reader-page .book-opening-note,
+    .reader-page .chapter-key-idea,
+    .reader-page blockquote,
+    .reader-page .reference-entry {
+      color: var(--reader-fg) !important;
+    }
+    .reader-page .chapter-section-heading {
+      color: var(--reader-fg) !important;
+      border-color: var(--reader-border) !important;
+    }
+    .reader-page .chapter-key-idea {
+      background: var(--reader-callout) !important;
+      border-left-color: var(--reader-accent) !important;
+    }
+    .reader-page .book-title-page,
+    .reader-page .book-opening-note {
+      border-color: var(--reader-border) !important;
+    }
+    .reader-page .chapter-page > .no-print {
+      border-color: var(--reader-border) !important;
     }
     
     /* Optimized Print Styles for Professional Book Feel */
@@ -137,6 +197,17 @@
       }
       blockquote {
         break-inside: avoid;
+      }
+      .reader-page {
+        --reader-bg: #ffffff;
+        --reader-fg: #000000;
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+      .reader-page h1, .reader-page h2, .reader-page h3,
+      .reader-page p, .reader-page li, .reader-page span,
+      .reader-page blockquote, .reader-page .reference-entry {
+        color: black !important;
       }
       p, h1, h2, h3, li, span {
         color: black !important;
