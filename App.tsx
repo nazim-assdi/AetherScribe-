@@ -55,7 +55,7 @@ const renderChapterContent = (raw: string): React.ReactNode[] => {
 
   return blocks.map((block, index) => {
     const headingMatch = block.match(/^#{1,3}\s+(.+)$/);
-    const plainHeading = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)$/i.test(block);
+    const plainHeading = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)[:：]?$/i.test(block);
     if (headingMatch || plainHeading) {
       const heading = headingMatch ? headingMatch[1] : block;
       inReferences = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)/i.test(heading);
