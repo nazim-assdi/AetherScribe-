@@ -72,7 +72,7 @@ function errorText(error: unknown): string {
 
 function isDailyQuotaError(error: unknown): boolean {
   const message = errorText(error);
-  return /GenerateRequestsPerDay|RequestsPerDay|per\\s+day|daily\\s+(?:request|quota|limit)|spend\\s+cap|prepay\\s+balance|insufficient\\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
+  return /GenerateRequestsPerDay|RequestsPerDay|per\s+day|daily\s+(?:request|quota|limit)|spend\s+cap|prepay\s+balance|insufficient\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
 }
 
 function isTemporaryCapacityError(error: unknown): boolean {
@@ -150,7 +150,7 @@ function extractErrorStatus(error: unknown): number {
       if (named[err.code.toUpperCase()]) return named[err.code.toUpperCase()];
     }
   }
-  const match = errorText(error).match(/(?:HTTP\\s*|status(?:\\s+code)?[=: ]+|code[=: ]+)(408|429|500|502|503|504|529)\\b/i);
+  const match = errorText(error).match(/(?:HTTP\s*|status(?:\s+code)?[=: ]+|code[=: ]+)(408|429|500|502|503|504|529)\b/i);
   return match ? Number(match[1]) : 500;
 }
 
@@ -668,9 +668,9 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       }
     }, 5000);
 
-    const stream = await withRetry(() =>
+    const stream = await withModelFallback((model) =>
       ai.models.generateContentStream({
-        model: MODEL_NAME,
+        model,
         contents: prompt,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -803,9 +803,9 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\n\n");
     }, 5000);
 
-    const stream = await withRetry(() =>
+    const stream = await withModelFallback((model) =>
       ai.models.generateContentStream({
-        model: MODEL_NAME,
+        model,
         contents: prompt,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -957,8 +957,8 @@ app.post("/api/editorial/audit", async (req: Request, res: Response) => {
       "Return structured JSON exactly matching the response schema."
     ].join("\n");
 
-    const response = await withRetry(() => ai.models.generateContent({
-      model: MODEL_NAME,
+    const response = await withModelFallback((model) => ai.models.generateContent({
+      model,
       contents: prompt,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -1142,8 +1142,8 @@ app.post("/api/editorial/polish", async (req: Request, res: Response) => {
       passage,
     ].join("\n");
 
-    const response = await withRetry(() => ai.models.generateContent({
-      model: MODEL_NAME,
+    const response = await withModelFallback((model) => ai.models.generateContent({
+      model,
       contents: prompt,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
