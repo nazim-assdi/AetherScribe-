@@ -27,8 +27,15 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
+      timeout: 180_000,
+      retryOptions: {
+        // Google SDK retries transient 408/429/5xx/529 capacity responses.
+        attempts: 5,
+        initialDelay: 1,
+        maxDelay: 15,
+        expBase: 2,
+        jitter: 1,
+        httpStatusCodes: [408, 429, 500, 502, 503, 504, 529],
       },
     },
   });
@@ -42,59 +49,128 @@ class HttpError extends Error {
   }
 }
 
-function isDailyQuotaError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    msg.includes("GenerateRequestsPerDay") ||
-    msg.includes("PerDay") ||
-    msg.includes("limit exceeded on Free Tier")
-  );
+const FALLBACK_MODEL_NAME = "gemini-3.8-flash";
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) {
+    const details = error as Error & { status?: unknown; statusCode?: unknown; code?: unknown; cause?: unknown };
+    return [
+      details.name,
+      details.message,
+      details.status,
+      details.statusCode,
+      details.code,
+      details.cause instanceof Error ? details.cause.message : "",
+    ].filter(Boolean).join(" ");
+  }
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error ?? "");
+  }
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+function isDailyQuotaError(error: unknown): boolean {
+  const message = errorText(error);
+  return /GenerateRequestsPerDay|RequestsPerDay|per\\s+day|daily\\s+(?:request|quota|limit)|spend\\s+cap|prepay\\s+balance|insufficient\\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
+}
+
+function isTemporaryCapacityError(error: unknown): boolean {
+  const status = extractErrorStatus(error);
+  const message = errorText(error);
+  if (isDailyQuotaError(error)) return false;
+  return status === 503 || status === 529 ||
+    /high demand|overload(?:ed)?|temporarily unavailable|service unavailable|decode_preempted|server is busy|capacity temporarily/i.test(message) ||
+    status === 429;
+}
+
+/**
+ * Hydrogen stays primary. The Google SDK handles transient HTTP retries with
+ * exponential backoff; only after those retries fail on a capacity error do
+ * we make one schema-compatible attempt with the stable Flash fallback.
+ */
+async function withModelFallback<T>(request: (model: string) => Promise<T>): Promise<T> {
+  try {
+    return await request(MODEL_NAME);
+  } catch (primaryError) {
+    if (!isTemporaryCapacityError(primaryError)) throw primaryError;
+
+    console.warn("Primary Gemini model is temporarily at capacity; trying fallback model.", {
+      primaryModel: MODEL_NAME,
+      fallbackModel: FALLBACK_MODEL_NAME,
+      status: extractErrorStatus(primaryError),
+    });
+
     try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      const status = extractErrorStatus(error);
-      const isRetryable =
-        (status === 500 || status === 503 || (status === 429 && !isDailyQuotaError(error)));
-      if (!isRetryable || attempt === maxRetries) {
-        throw error;
+      return await request(FALLBACK_MODEL_NAME);
+    } catch (fallbackError) {
+      if (isTemporaryCapacityError(fallbackError)) {
+        throw new HttpError(
+          503,
+          "Gemini is temporarily at capacity on both the primary and fallback models. Your completed chapters remain saved. Try Continue again shortly."
+        );
       }
-      const delayMs = 500 * Math.pow(2, attempt);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      throw fallbackError;
     }
   }
-  throw lastError;
 }
 
 function extractErrorStatus(error: unknown): number {
-  if (error instanceof HttpError) {
-    return error.status;
-  }
+  if (error instanceof HttpError) return error.status;
   if (typeof error === "object" && error !== null) {
-    const err = error as { status?: unknown; statusCode?: unknown };
-    if (typeof err.status === "number") return err.status;
-    if (typeof err.statusCode === "number") return err.statusCode;
+    const err = error as {
+      status?: unknown;
+      statusCode?: unknown;
+      code?: unknown;
+      response?: { status?: unknown };
+    };
+    for (const candidate of [err.status, err.statusCode, err.response?.status]) {
+      if (typeof candidate === "number" && Number.isFinite(candidate)) return candidate;
+      if (typeof candidate === "string") {
+        const parsed = Number(candidate);
+        if (Number.isFinite(parsed) && parsed >= 100 && parsed <= 599) return parsed;
+        const named: Record<string, number> = {
+          RESOURCE_EXHAUSTED: 429,
+          UNAVAILABLE: 503,
+          OVERLOADED: 529,
+          DEADLINE_EXCEEDED: 504,
+          INTERNAL: 500,
+        };
+        if (named[candidate.toUpperCase()]) return named[candidate.toUpperCase()];
+      }
+    }
+    if (typeof err.code === "string") {
+      const named: Record<string, number> = {
+        RESOURCE_EXHAUSTED: 429,
+        UNAVAILABLE: 503,
+        OVERLOADED: 529,
+        DEADLINE_EXCEEDED: 504,
+        INTERNAL: 500,
+      };
+      if (named[err.code.toUpperCase()]) return named[err.code.toUpperCase()];
+    }
   }
-  return 500;
+  const match = errorText(error).match(/(?:HTTP\\s*|status(?:\\s+code)?[=: ]+|code[=: ]+)(408|429|500|502|503|504|529)\\b/i);
+  return match ? Number(match[1]) : 500;
 }
 
 function extractErrorMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const raw = errorText(error);
   const status = extractErrorStatus(error);
 
-  if (status === 429 || raw.includes("RESOURCE_EXHAUSTED")) {
-    return "Gemini API quota exceeded for the free tier (20 requests/day). Please wait for the quota to reset or select a billing-enabled API key in Settings > Secrets.";
+  if (isDailyQuotaError(error)) {
+    return "Your Gemini API daily quota or project spending limit has been reached. Check the project's Usage, Rate Limits, and Billing pages in Google AI Studio. This is different from a temporary high-demand error.";
   }
-  if (status === 403 || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
-    return "Your Gemini API key is invalid or lacks permission. Please verify it in Settings > Secrets.";
+  if (status === 429) {
+    return "Gemini is rate-limiting requests for this project. The app has retried and attempted the fallback model. Check Google AI Studio Rate Limits and try again after the limit window resets.";
+  }
+  if (status === 503 || status === 529 || /high demand|overload(?:ed)?|temporarily unavailable|service unavailable|decode_preempted/i.test(raw)) {
+    return "Gemini is temporarily at capacity. AetherScribe retried the request and attempted its fallback model. Your completed chapters are saved; use Continue to retry the unfinished chapter.";
+  }
+  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|invalid api key/i.test(raw)) {
+    return "Your Gemini API key is invalid or lacks permission. Open Settings and update the saved API key.";
   }
 
-  // Unwrap nested JSON error messages returned by the SDK if present
   try {
     const outer = JSON.parse(raw) as { error?: { message?: string } };
     const innerRaw = outer?.error?.message;
@@ -107,7 +183,7 @@ function extractErrorMessage(error: unknown): string {
       }
     }
   } catch {
-    // Not a JSON-wrapped error string
+    // Keep the SDK's readable error when it is not JSON-wrapped.
   }
 
   return raw || "An unexpected error occurred while communicating with Gemini.";
@@ -306,9 +382,9 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
     const ai = getGeminiClient();
 
-    const response = await withRetry(() =>
+    const response = await withModelFallback((model) =>
       ai.models.generateContent({
-        model: MODEL_NAME,
+        model,
         contents: `Act as a world-class literary editor at a major publishing house. A client wants a professional book on: "${topic}".
 
     Editorial Brief:
