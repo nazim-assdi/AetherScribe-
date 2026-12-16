@@ -49,7 +49,7 @@ class HttpError extends Error {
   }
 }
 
-const FALLBACK_MODEL_NAME = "gemini-3.8-flash";
+const FALLBACK_MODEL_NAMES = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
 
 function errorText(error: unknown): string {
   if (error instanceof Error) {
@@ -95,23 +95,24 @@ async function withModelFallback<T>(request: (model: string) => Promise<T>): Pro
   } catch (primaryError) {
     if (!isTemporaryCapacityError(primaryError)) throw primaryError;
 
-    console.warn("Primary Gemini model is temporarily at capacity; trying fallback model.", {
-      primaryModel: MODEL_NAME,
-      fallbackModel: FALLBACK_MODEL_NAME,
-      status: extractErrorStatus(primaryError),
-    });
-
-    try {
-      return await request(FALLBACK_MODEL_NAME);
-    } catch (fallbackError) {
-      if (isTemporaryCapacityError(fallbackError)) {
-        throw new HttpError(
-          503,
-          "Gemini is temporarily at capacity on both the primary and fallback models. Your completed chapters remain saved. Try Continue again shortly."
-        );
+    let lastCapacityError: unknown = primaryError;
+    for (const fallbackModel of FALLBACK_MODEL_NAMES) {
+      console.warn("Gemini model is temporarily at capacity; trying the next fallback.", {
+        fallbackModel,
+        status: extractErrorStatus(lastCapacityError),
+      });
+      try {
+        return await request(fallbackModel);
+      } catch (fallbackError) {
+        if (!isTemporaryCapacityError(fallbackError)) throw fallbackError;
+        lastCapacityError = fallbackError;
       }
-      throw fallbackError;
     }
+
+    throw new HttpError(
+      503,
+      "Gemini is temporarily at capacity across the available models. AetherScribe retried with alternate models, but none is accepting requests right now. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
+    );
   }
 }
 
@@ -150,7 +151,19 @@ function extractErrorStatus(error: unknown): number {
       if (named[err.code.toUpperCase()]) return named[err.code.toUpperCase()];
     }
   }
-  const match = errorText(error).match(/(?:HTTP\s*|status(?:\s+code)?[=: ]+|code[=: ]+)(408|429|500|502|503|504|529)\b/i);
+  const raw = errorText(error);
+  const jsonCode = raw.match(/"(?:code|status)"\s*:\s*"?((?:408|429|500|502|503|504|529))"?/i);
+  if (jsonCode) return Number(jsonCode[1]);
+  const named = raw.match(/\b(RESOURCE_EXHAUSTED|UNAVAILABLE|OVERLOADED|DEADLINE_EXCEEDED|INTERNAL)\b/i)?.[1]?.toUpperCase();
+  const namedCodes: Record<string, number> = {
+    RESOURCE_EXHAUSTED: 429,
+    UNAVAILABLE: 503,
+    OVERLOADED: 529,
+    DEADLINE_EXCEEDED: 504,
+    INTERNAL: 500,
+  };
+  if (named && namedCodes[named]) return namedCodes[named];
+  const match = raw.match(/(?:HTTP\s*|status(?:\s+code)?["'\s:=]+|code["'\s:=]+)(408|429|500|502|503|504|529)\b/i);
   return match ? Number(match[1]) : 500;
 }
 
