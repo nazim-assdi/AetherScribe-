@@ -13,7 +13,7 @@ if (!process.env.GEMINI_API_KEY) {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_NAME = "gemini-4-hydrogen";
+const MODEL_NAME = "gemini-3.8-flash";
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -49,7 +49,7 @@ class HttpError extends Error {
   }
 }
 
-const FALLBACK_MODEL_NAMES = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
+const FALLBACK_MODEL_NAMES = ["gemini-3.5-flash-lite"] as const;
 
 function errorText(error: unknown): string {
   if (error instanceof Error) {
@@ -85,9 +85,9 @@ function isTemporaryCapacityError(error: unknown): boolean {
 }
 
 /**
- * Hydrogen stays primary. The Google SDK handles transient HTTP retries with
- * exponential backoff; only after those retries fail on a capacity error do
- * we make one schema-compatible attempt with the stable Flash fallback.
+ * Gemini 3.8 Flash is the primary replacement for the retired Gemini 2.5
+ * Flash API model. The Google SDK handles transient HTTP retries with
+ * exponential backoff; after those retries fail on capacity, try 3.5 Flash-Lite.
  */
 async function withModelFallback<T>(request: (model: string) => Promise<T>): Promise<T> {
   try {
@@ -97,7 +97,7 @@ async function withModelFallback<T>(request: (model: string) => Promise<T>): Pro
 
     let lastCapacityError: unknown = primaryError;
     for (const fallbackModel of FALLBACK_MODEL_NAMES) {
-      console.warn("Gemini model is temporarily at capacity; trying the next fallback.", {
+      console.warn("Gemini 3.8 Flash is temporarily at capacity; trying the next fallback.", {
         fallbackModel,
         status: extractErrorStatus(lastCapacityError),
       });
@@ -111,7 +111,7 @@ async function withModelFallback<T>(request: (model: string) => Promise<T>): Pro
 
     throw new HttpError(
       503,
-      "Gemini is temporarily at capacity across the available models. AetherScribe retried with alternate models, but none is accepting requests right now. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
+      "Gemini 3.8 Flash and its 3.5 Flash-Lite fallback are temporarily at capacity. AetherScribe retried both models, but neither is accepting requests right now. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
     );
   }
 }
