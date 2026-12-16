@@ -113,6 +113,36 @@ function createMainWindow() {
   mainWindow.loadURL("http://127.0.0.1:" + appPort);
 }
 
+
+ipcMain.handle("aetherscribe:save-docx", async (_event, fileName, rawBytes) => {
+  if (typeof fileName !== "string" || !fileName.trim()) {
+    throw new Error("A valid document filename is required.");
+  }
+  const isByteArray = rawBytes instanceof Uint8Array || rawBytes instanceof ArrayBuffer;
+  if (!isByteArray) {
+    throw new Error("The document data is invalid. Please export the Word document again.");
+  }
+  const bytes = rawBytes instanceof ArrayBuffer ? Buffer.from(rawBytes) : Buffer.from(rawBytes);
+  if (bytes.length < 100 || bytes.length > 100 * 1024 * 1024) {
+    throw new Error("The Word document is empty or exceeds the 100 MB export limit.");
+  }
+
+  const safeName = path.basename(fileName).replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_");
+  const suggestedName = safeName.toLowerCase().endsWith(".docx") ? safeName : safeName + ".docx";
+  const saveOptions = {
+    title: "Save AetherScribe Word Document",
+    defaultPath: path.join(app.getPath("documents"), suggestedName),
+    buttonLabel: "Save document",
+    filters: [{ name: "Microsoft Word Document", extensions: ["docx"] }],
+  };
+  const result = mainWindow
+    ? await dialog.showSaveDialog(mainWindow, saveOptions)
+    : await dialog.showSaveDialog(saveOptions);
+  if (result.canceled || !result.filePath) return { saved: false, canceled: true };
+  await fs.writeFile(result.filePath, bytes);
+  return { saved: true, canceled: false, filePath: result.filePath };
+});
+
 ipcMain.handle("aetherscribe:key-status", async () => {
   return { configured: await loadSavedApiKey() };
 });
