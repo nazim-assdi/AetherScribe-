@@ -46,11 +46,15 @@ async function parseErrorResponse(response: Response): Promise<string> {
     // Fall back to the HTTP status when the response body is not JSON.
   }
   const lower = providerMessage.toLowerCase();
-  if (response.status === 429 || /quota|rate.?limit|resource_exhausted|too many requests/.test(lower)) {
-    return "Gemini request limit reached. Your completed chapters are saved. Wait a little, check your Google AI Studio quota/billing, then continue from the next unfinished chapter.";
+  const dailyQuota = /generateRequestsPerDay|requestsPerDay|per\s+day|daily\s+(request|quota|limit)|spend\s+cap|prepay\s+balance|insufficient\s+funds/.test(lower);
+  if (dailyQuota) {
+    return "Your Gemini daily quota or project spending limit has been reached. Check Usage, Rate Limits and Billing in Google AI Studio. Completed chapters are saved.";
   }
-  if (response.status === 503 || response.status === 502 || /overload|temporarily unavailable|high demand|try again later/.test(lower)) {
-    return "Gemini is temporarily busy or unavailable. Your saved chapters are safe. Wait briefly and use Continue to retry the unfinished chapter.";
+  if (response.status === 503 || response.status === 502 || response.status === 529 || /overload|temporarily unavailable|high demand|try again later|decode_preempted|service unavailable/.test(lower)) {
+    return "Gemini is temporarily at capacity. AetherScribe retried and attempted its fallback model. Your completed chapters are safe; use Continue to retry the unfinished chapter.";
+  }
+  if (response.status === 429 || /rate.?limit|resource_exhausted|too many requests/.test(lower)) {
+    return "Gemini is rate-limiting this project. This may be a short request limit rather than a daily quota. Check the Rate Limits page in Google AI Studio, then continue when the limit resets.";
   }
   if (response.status === 401 || response.status === 403 || /api key|unauthorized|permission denied/.test(lower)) {
     return "Gemini API key was rejected or lacks permission. Open Settings, update your API key, and try again.";
@@ -64,7 +68,7 @@ async function parseErrorResponse(response: Response): Promise<string> {
 /** Safely reads a partially streamed JSON string field without waiting for the full JSON document. */
 function extractPartialJsonString(raw: string, field: string): string | null {
   const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`"${escapedField}"\\s*:\\s*"`).exec(raw);
+  const match = new RegExp(`"${escapedField}"\s*:\s*"`).exec(raw);
   if (!match) return null;
 
   let output = "";
