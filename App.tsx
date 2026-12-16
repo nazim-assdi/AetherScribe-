@@ -5,6 +5,7 @@ import { generateBookStructure, generateBookInsights, generateChapterContent } f
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 import EditorialStudio from './components/EditorialStudio';
+import { createManuscriptDocx } from './services/docxExport';
 
 declare global {
   interface Window {
@@ -12,6 +13,7 @@ declare global {
       getApiKeyStatus: () => Promise<{ configured: boolean }>;
       saveApiKey: (apiKey: string) => Promise<{ configured: boolean }>;
       clearApiKey: () => Promise<{ configured: boolean }>;
+      saveDocx?: (fileName: string, bytes: Uint8Array) => Promise<{ saved: boolean; canceled: boolean; filePath?: string }>;
     };
   }
 }
@@ -173,6 +175,8 @@ const App: React.FC = () => {
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [apiKeyBusy, setApiKeyBusy] = useState(false);
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  const [isDocxSaving, setIsDocxSaving] = useState(false);
+  const [docxSaveMessage, setDocxSaveMessage] = useState<string | null>(null);
   const stopWritingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const bookRef = useRef<HTMLDivElement>(null);
@@ -557,6 +561,39 @@ const App: React.FC = () => {
     }, 900);
   };
 
+  const saveAsDocx = async () => {
+    if (!book || isDocxSaving) return;
+    setIsDocxSaving(true);
+    setDocxSaveMessage(null);
+    try {
+      const { blob, fileName } = await createManuscriptDocx(book, creationMode === 'book-insights');
+      if (window.aetherDesktop?.saveDocx) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const result = await window.aetherDesktop.saveDocx(fileName, bytes);
+        if (result.canceled) {
+          setDocxSaveMessage(null);
+          return;
+        }
+        setDocxSaveMessage('Word document saved successfully.');
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setDocxSaveMessage('Word document downloaded.');
+      }
+    } catch (error) {
+      console.error('DOCX export failed:', error);
+      setDocxSaveMessage(error instanceof Error ? error.message : 'Unable to save the Word document. Please try again.');
+    } finally {
+      setIsDocxSaving(false);
+    }
+  };
+
   const downloadAsText = () => {
     if (!book) return;
     const content = `
@@ -725,12 +762,16 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <Button onClick={copyToClipboard} variant="secondary" title="Copy the complete manuscript">
                 {isCopied ? 'Copied' : 'Copy'}
               </Button>
+              <Button onClick={saveAsDocx} variant="primary" title="Save an editable Microsoft Word document" isLoading={isDocxSaving}>
+                {isDocxSaving ? 'Saving DOCX' : 'Save DOCX'}
+              </Button>
               <Button onClick={downloadAsText} variant="secondary" title="Download as .txt">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
                 </svg>
                 Text
               </Button>
+              {docxSaveMessage && <span className="max-w-[220px] text-[11px] text-zinc-400" role="status">{docxSaveMessage}</span>}
               <Button onClick={handlePrint} variant="primary" className="px-6">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
