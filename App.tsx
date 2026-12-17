@@ -697,10 +697,8 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       {/* Top Header / Navigation */}
       <nav className="no-print bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between sticky top-0 z-50 shadow-md">
         <div className="flex items-center gap-3 cursor-pointer group" onClick={reset}>
-          <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center group-hover:bg-indigo-500 transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-            </svg>
+          <div className="w-10 h-10 overflow-hidden rounded-xl shadow-md shadow-indigo-950/30 transition-transform group-hover:scale-[1.03]">
+            <img src="/aetherscribe.svg" alt="" className="h-full w-full object-cover" />
           </div>
           <div>
             <h1 className="text-xl font-black tracking-tighter text-zinc-100">AetherScribe</h1>
@@ -1167,8 +1165,8 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       {/* Footer Branding */}
       <footer className="no-print bg-zinc-900 border-t border-zinc-800 p-16 text-center">
         <div className="max-w-4xl mx-auto flex flex-col items-center">
-          <div className="w-12 h-12 bg-zinc-800 rounded-2xl flex items-center justify-center mb-8">
-             <span className="text-zinc-500 font-black text-xl">A</span>
+          <div className="mb-8 h-12 w-12 overflow-hidden rounded-2xl shadow-lg shadow-indigo-950/30">
+            <img src="/aetherscribe.svg" alt="AetherScribe" className="h-full w-full object-cover" />
           </div>
           <p className="text-zinc-500 text-sm mb-6 max-w-sm leading-relaxed font-medium">
             Professional AI Authorship Suite. Designed for novelists, historians, and thinkers.
