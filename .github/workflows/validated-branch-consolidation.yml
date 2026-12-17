@@ -1,15 +1,17 @@
 name: Validated branch consolidation
 
 on:
-  push:
+  pull_request:
+    types: [edited]
     branches: [main]
 
 permissions:
   contents: write
+  pull-requests: read
 
 jobs:
   consolidate:
-    if: github.event.head_commit.message == 'Start validated branch consolidation'
+    if: github.event.pull_request.head.ref == 'feature/pro-studio-foundation'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout complete repository history
