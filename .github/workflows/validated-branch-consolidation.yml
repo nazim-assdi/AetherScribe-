@@ -1,0 +1,45 @@
+name: Validated branch consolidation
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  consolidate:
+    if: github.event.head_commit.message == 'Start validated branch consolidation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout complete repository history
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge feature branch and keep main API server
+        run: |
+          git fetch origin feature/pro-studio-foundation:refs/remotes/origin/feature/pro-studio-foundation
+          git merge --no-edit -X ours origin/feature/pro-studio-foundation -m "Merge feature/pro-studio-foundation into main"
+          git checkout HEAD^1 -- server.ts
+
+      - name: Verify merged application
+        run: |
+          npm install
+          npm run lint
+          npm run build
+          npm run build:server
+          npm run build:icon
+
+      - name: Push consolidated main
+        run: git push origin HEAD:main
+
+      - name: Remove merged feature branch
+        run: git push origin --delete feature/pro-studio-foundation
