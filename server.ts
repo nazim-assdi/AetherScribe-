@@ -49,7 +49,7 @@ class HttpError extends Error {
   }
 }
 
-const FALLBACK_MODEL_NAMES = ["gemini-3.5-flash-lite"] as const;
+const FALLBACK_MODEL_NAMES = ["gemini-3.5-flash", "gemini-3.5-flash-lite"] as const;
 
 function errorText(error: unknown): string {
   if (error instanceof Error) {
@@ -79,9 +79,8 @@ function isTemporaryCapacityError(error: unknown): boolean {
   const status = extractErrorStatus(error);
   const message = errorText(error);
   if (isDailyQuotaError(error)) return false;
-  return status === 503 || status === 529 ||
-    /high demand|overload(?:ed)?|temporarily unavailable|service unavailable|decode_preempted|server is busy|capacity temporarily/i.test(message) ||
-    status === 429;
+  return [408, 429, 500, 502, 503, 504, 529].includes(status) ||
+    /high demand|overload(?:ed)?|temporarily unavailable|service unavailable|decode_preempted|server is busy|capacity temporarily/i.test(message);
 }
 
 /**
@@ -89,31 +88,36 @@ function isTemporaryCapacityError(error: unknown): boolean {
  * Flash API model. The Google SDK handles transient HTTP retries with
  * exponential backoff; after those retries fail on capacity, try 3.5 Flash-Lite.
  */
-async function withModelFallback<T>(request: (model: string) => Promise<T>): Promise<T> {
-  try {
-    return await request(MODEL_NAME);
-  } catch (primaryError) {
-    if (!isTemporaryCapacityError(primaryError)) throw primaryError;
+async function withModelFallback<T>(
+  request: (model: string) => Promise<T>,
+  onFallback?: (nextModel: string, failedModel: string, error: unknown) => void
+): Promise<T> {
+  const models: readonly string[] = [MODEL_NAME, ...FALLBACK_MODEL_NAMES];
+  let lastError: unknown;
 
-    let lastCapacityError: unknown = primaryError;
-    for (const fallbackModel of FALLBACK_MODEL_NAMES) {
-      console.warn("Gemini 3.8 Flash is temporarily at capacity; trying the next fallback.", {
-        fallbackModel,
-        status: extractErrorStatus(lastCapacityError),
+  for (let index = 0; index < models.length; index += 1) {
+    const model = models[index];
+    try {
+      return await request(model);
+    } catch (error) {
+      lastError = error;
+      const nextModel = models[index + 1];
+      if (!nextModel || !isTemporaryCapacityError(error)) throw error;
+
+      console.warn("Gemini model is temporarily unavailable; switching to a fallback.", {
+        failedModel: model,
+        fallbackModel: nextModel,
+        status: extractErrorStatus(error),
       });
-      try {
-        return await request(fallbackModel);
-      } catch (fallbackError) {
-        if (!isTemporaryCapacityError(fallbackError)) throw fallbackError;
-        lastCapacityError = fallbackError;
-      }
+      onFallback?.(nextModel, model, error);
     }
-
-    throw new HttpError(
-      503,
-      "Gemini 3.8 Flash and its 3.5 Flash-Lite fallback are temporarily at capacity. AetherScribe retried both models, but neither is accepting requests right now. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
-    );
   }
+
+  const status = extractErrorStatus(lastError);
+  throw new HttpError(
+    status === 429 ? 429 : 503,
+    "Gemini's primary model and backup models are temporarily unavailable. AetherScribe retried the complete request across its available models. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
+  );
 }
 
 function extractErrorStatus(error: unknown): number {
@@ -681,45 +685,46 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       }
     }, 5000);
 
-    const stream = await withModelFallback((model) =>
-      ai.models.generateContentStream({
-        model,
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              content: { type: Type.STRING },
-              summary: { type: Type.STRING },
+    const fullText = await withModelFallback(
+      async (model) => {
+        const stream = await ai.models.generateContentStream({
+          model,
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                content: { type: Type.STRING },
+                summary: { type: Type.STRING },
+              },
+              required: ["content", "summary"],
             },
-            required: ["content", "summary"],
           },
-        },
-      })
-    );
+        });
 
-    let fullText = "";
-    for await (const chunk of stream) {
-      if (clientDisconnected) break;
-      const chunkText = chunk.text ?? "";
-      if (chunkText) {
-        fullText += chunkText;
-        res.write(`data: ${JSON.stringify({ type: "delta", text: chunkText })}\n\n`);
-        res.write(`data: ${JSON.stringify({ type: "progress", length: fullText.length })}\n\n`);
+        let modelText = "";
+        for await (const chunk of stream) {
+          if (clientDisconnected) break;
+          const chunkText = chunk.text ?? "";
+          if (chunkText) {
+            modelText += chunkText;
+            res.write(`data: ${JSON.stringify({ type: "delta", text: chunkText })}\\n\\n`);
+            res.write(`data: ${JSON.stringify({ type: "progress", length: modelText.length })}\\n\\n`);
+          }
+        }
+        if (!clientDisconnected && !modelText.trim()) {
+          throw new HttpError(502, "Gemini returned an empty chapter stream.");
+        }
+        return modelText;
+      },
+      () => {
+        if (!clientDisconnected && !res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: "reset" })}\\n\\n`);
+        }
       }
-    }
-
-    if (heartbeat) {
-      clearInterval(heartbeat);
-      heartbeat = null;
-    }
-
-    if (clientDisconnected) {
-      if (!res.writableEnded) res.end();
-      return;
-    }
+    );
 
     const trimmed = fullText.trim();
     if (!trimmed) {
@@ -816,49 +821,51 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       if (!clientDisconnected && !res.writableEnded) res.write(": keepalive\n\n");
     }, 5000);
 
-    const stream = await withModelFallback((model) =>
-      ai.models.generateContentStream({
-        model,
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              author: { type: Type.STRING },
-              genre: { type: Type.STRING },
-              tableOfContents: { type: Type.ARRAY, items: { type: Type.STRING } },
-              language: { type: Type.STRING },
-              content: { type: Type.STRING },
-              summary: { type: Type.STRING },
+    const fullText = await withModelFallback(
+      async (model) => {
+        const stream = await ai.models.generateContentStream({
+          model,
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                author: { type: Type.STRING },
+                genre: { type: Type.STRING },
+                tableOfContents: { type: Type.ARRAY, items: { type: Type.STRING } },
+                language: { type: Type.STRING },
+                content: { type: Type.STRING },
+                summary: { type: Type.STRING },
+              },
+              required: ["title", "author", "genre", "tableOfContents", "language", "content", "summary"],
             },
-            required: ["title", "author", "genre", "tableOfContents", "language", "content", "summary"],
           },
-        },
-      })
-    );
+        });
 
-    let fullText = "";
-    for await (const chunk of stream) {
-      if (clientDisconnected) break;
-      const chunkText = chunk.text ?? "";
-      if (chunkText) {
-        fullText += chunkText;
-        res.write("data: " + JSON.stringify({ type: "delta", text: chunkText }) + "\n\n");
-        res.write("data: " + JSON.stringify({ type: "progress", length: fullText.length }) + "\n\n");
+        let modelText = "";
+        for await (const chunk of stream) {
+          if (clientDisconnected) break;
+          const chunkText = chunk.text ?? "";
+          if (chunkText) {
+            modelText += chunkText;
+            res.write("data: " + JSON.stringify({ type: "delta", text: chunkText }) + "\\n\\n");
+            res.write("data: " + JSON.stringify({ type: "progress", length: modelText.length }) + "\\n\\n");
+          }
+        }
+        if (!clientDisconnected && !modelText.trim()) {
+          throw new HttpError(502, "Gemini returned an empty book-insights stream.");
+        }
+        return modelText;
+      },
+      () => {
+        if (!clientDisconnected && !res.writableEnded) {
+          res.write("data: " + JSON.stringify({ type: "reset" }) + "\\n\\n");
+        }
       }
-    }
-
-    if (heartbeat) {
-      clearInterval(heartbeat);
-      heartbeat = null;
-    }
-    if (clientDisconnected) {
-      if (!res.writableEnded) res.end();
-      return;
-    }
+    );
 
     const trimmed = fullText.trim();
     if (!trimmed) {
