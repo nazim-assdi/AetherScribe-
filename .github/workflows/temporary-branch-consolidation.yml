@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   consolidate:
-    if: github.event.head_commit.message == 'Add temporary branch consolidation helper'
+    if: github.event.head_commit.message == 'Run branch consolidation'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout complete repository history
