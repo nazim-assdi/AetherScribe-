@@ -143,6 +143,48 @@ ipcMain.handle("aetherscribe:save-docx", async (_event, fileName, rawBytes) => {
   return { saved: true, canceled: false, filePath: result.filePath };
 });
 
+ipcMain.handle("aetherscribe:save-pdf", async (event, fileName) => {
+  if (typeof fileName !== "string" || !fileName.trim()) {
+    throw new Error("A valid PDF filename is required.");
+  }
+
+  const safeName = path.basename(fileName).replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_");
+  const suggestedName = safeName.toLowerCase().endsWith(".pdf") ? safeName : safeName + ".pdf";
+  const pdfBytes = await event.sender.printToPDF({
+    pageSize: "A4",
+    printBackground: true,
+    preferCSSPageSize: true,
+    displayHeaderFooter: false,
+    margins: { top: 0.8, bottom: 0.8, left: 0.9, right: 0.9 },
+  });
+
+  if (!Buffer.isBuffer(pdfBytes) || pdfBytes.length < 100 || pdfBytes.length > 150 * 1024 * 1024 ||
+      pdfBytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    throw new Error("Chromium did not return a valid PDF. Please retry the export.");
+  }
+
+  const downloadsDirectory = app.getPath("downloads");
+  await fs.mkdir(downloadsDirectory, { recursive: true });
+
+  const extension = path.extname(suggestedName) || ".pdf";
+  const baseName = path.basename(suggestedName, extension);
+  let destination = path.join(downloadsDirectory, suggestedName);
+  let suffix = 1;
+  while (true) {
+    try {
+      await fs.access(destination);
+      destination = path.join(downloadsDirectory, baseName + " (" + suffix + ")" + extension);
+      suffix += 1;
+    } catch (error) {
+      if (error && error.code !== "ENOENT") throw error;
+      break;
+    }
+  }
+
+  await fs.writeFile(destination, pdfBytes);
+  return { saved: true, filePath: destination };
+});
+
 ipcMain.handle("aetherscribe:key-status", async () => {
   return { configured: await loadSavedApiKey() };
 });
