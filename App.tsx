@@ -709,8 +709,6 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         </div>
         
         <div className="flex items-center gap-4">
-          {book && status !== GenerationState.GENERATING_CONTENT && status !== GenerationState.GENERATING_TOC && (
-            )}
           <Button onClick={() => { setApiKeyError(null); setIsSettingsOpen(true); }} variant="secondary" className="whitespace-nowrap">
             <span className="inline-flex items-center gap-2"><span aria-hidden="true">⚙</span> Settings</span>
           </Button>
@@ -731,7 +729,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <Button onClick={saveAsDocx} variant="primary" title="Save an editable Microsoft Word document" isLoading={isDocxSaving}>
                 {isDocxSaving ? 'Saving DOCX' : 'Save DOCX'}
               </Button>
-                      {docxSaveMessage && <span className="max-w-[220px] text-[11px] text-zinc-400" role="status">{docxSaveMessage}</span>}
+              {docxSaveMessage && <span className="max-w-[220px] text-[11px] text-zinc-400" role="status">{docxSaveMessage}</span>}
               <Button onClick={handlePrint} variant="primary" className="px-6">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
