@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const git = (args, quiet = false) =>
-  execFileSync("git", args, { encoding: "utf8", stdio: quiet ? "ignore" : "pipe" }).trim();
+const git = (args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const quietGit = (args) => execFileSync("git", args, { stdio: "ignore" });
 
 if (process.env.GITHUB_ACTIONS !== "true") process.exit(0);
 
@@ -10,7 +10,7 @@ const subject = git(["log", "-1", "--format=%s"]);
 const parents = git(["rev-list", "--parents", "-n", "1", "HEAD"]).split(/\s+/).length - 1;
 if (subject !== "Merge feature/pro-studio-foundation into main" || parents < 2) process.exit(0);
 
-// Restore the current main versions of files whose two architectures are incompatible.
+// Retain the current main implementation in files whose architectures diverged.
 const restore = [
   ".env.example",
   ".gitignore",
@@ -25,14 +25,13 @@ const restore = [
 ];
 for (const path of restore) {
   try {
-    git(["cat-file", "-e", `HEAD^1:${path}`], true);
+    quietGit(["cat-file", "-e", `HEAD^1:${path}`]);
     git(["checkout", "HEAD^1", "--", path]);
   } catch {
-    // Keep the merged file when the path did not exist on the first parent.
+    // Keep merged path if it did not exist on main.
   }
 }
 
-// Remove superseded branch-only modules and temporary consolidation helpers.
 const remove = [
   ".github/workflows/build.yml",
   ".github/workflows/temporary-branch-consolidation.yml",
@@ -51,9 +50,10 @@ const remove = [
   "utils/manuscriptMath.ts",
   "vite-inline.d.ts"
 ];
-for (const path of remove) git(["rm", "-r", "--ignore-unmatch", "--", path], true);
+for (const path of remove) {
+  try { quietGit(["rm", "-r", "--ignore-unmatch", "--", path]); } catch {}
+}
 
-// Remove the temporary preinstall hook from the restored main package metadata.
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 if (pkg.scripts?.preinstall === "node scripts/ci-preserve-main-server.mjs") {
   delete pkg.scripts.preinstall;
@@ -62,4 +62,4 @@ if (pkg.scripts?.preinstall === "node scripts/ci-preserve-main-server.mjs") {
 
 git(["add", "-A"]);
 execFileSync("git", ["commit", "--amend", "--no-edit"], { stdio: "inherit" });
-console.log("Resolved the integration by retaining main's current application files and removing obsolete branch-only modules.");
+console.log("Retained current main application files; removed incompatible legacy feature modules.");
