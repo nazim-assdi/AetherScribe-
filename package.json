@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "preinstall": "node scripts/ci-preserve-main-server.mjs",
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "node server.ts",
@@ -37,9 +38,7 @@
   "build": {
     "appId": "com.ntech.aetherscribe",
     "productName": "AetherScribe",
-    "directories": {
-      "output": "release"
-    },
+    "directories": { "output": "release" },
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -50,14 +49,7 @@
     "asar": true,
     "npmRebuild": false,
     "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
       "artifactName": "AetherScribe-Setup-${version}-x64.${ext}",
       "icon": "assets/aetherscribe.ico"
     },
