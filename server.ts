@@ -710,8 +710,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           const chunkText = chunk.text ?? "";
           if (chunkText) {
             modelText += chunkText;
-            res.write(`data: ${JSON.stringify({ type: "delta", text: chunkText })}\\n\\n`);
-            res.write(`data: ${JSON.stringify({ type: "progress", length: modelText.length })}\\n\\n`);
+            res.write(`data: ${JSON.stringify({ type: "delta", text: chunkText })}\n\n`);
+            res.write(`data: ${JSON.stringify({ type: "progress", length: modelText.length })}\n\n`);
           }
         }
         if (!clientDisconnected && !modelText.trim()) {
@@ -721,7 +721,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
       },
       () => {
         if (!clientDisconnected && !res.writableEnded) {
-          res.write(`data: ${JSON.stringify({ type: "reset" })}\\n\\n`);
+          res.write(`data: ${JSON.stringify({ type: "reset" })}\n\n`);
         }
       }
     );
@@ -851,8 +851,8 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
           const chunkText = chunk.text ?? "";
           if (chunkText) {
             modelText += chunkText;
-            res.write("data: " + JSON.stringify({ type: "delta", text: chunkText }) + "\\n\\n");
-            res.write("data: " + JSON.stringify({ type: "progress", length: modelText.length }) + "\\n\\n");
+            res.write("data: " + JSON.stringify({ type: "delta", text: chunkText }) + "\n\n");
+            res.write("data: " + JSON.stringify({ type: "progress", length: modelText.length }) + "\n\n");
           }
         }
         if (!clientDisconnected && !modelText.trim()) {
@@ -862,7 +862,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       },
       () => {
         if (!clientDisconnected && !res.writableEnded) {
-          res.write("data: " + JSON.stringify({ type: "reset" }) + "\\n\\n");
+          res.write("data: " + JSON.stringify({ type: "reset" }) + "\n\n");
         }
       }
     );
