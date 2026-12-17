@@ -13,6 +13,7 @@ declare global {
       saveApiKey: (apiKey: string) => Promise<{ configured: boolean }>;
       clearApiKey: () => Promise<{ configured: boolean }>;
       saveDocx?: (fileName: string, bytes: Uint8Array) => Promise<{ saved: boolean; canceled: boolean; filePath?: string }>;
+      savePdf?: (fileName: string) => Promise<{ saved: boolean; filePath?: string }>;
     };
   }
 }
@@ -153,7 +154,8 @@ const App: React.FC = () => {
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [liveChapterContent, setLiveChapterContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
-  const [showPrintTip, setShowPrintTip] = useState(false);
+  const [isPdfSaving, setIsPdfSaving] = useState(false);
+  const [pdfSaveMessage, setPdfSaveMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(recoveredBookIsIncomplete
     ? 'Your saved draft has been restored. Completed chapters are safe; continue writing from the next unfinished chapter.'
     : null);
@@ -537,19 +539,114 @@ const App: React.FC = () => {
     setLiveChapterContent('');
   };
 
-  const handlePrint = () => {
-    setShowPrintTip(true);
-    setTimeout(() => {
-      setShowPrintTip(false);
-      const printStyle = document.createElement('style');
-      printStyle.setAttribute('data-aetherscribe-print-settings', 'true');
-      const margin = PRINT_MARGIN_CM[displayConfig.pageMargin ?? 'standard'];
-      printStyle.textContent = `@media print { @page { size: A4; margin: ${margin}; } }`;
-      document.head.appendChild(printStyle);
-      window.addEventListener('afterprint', () => printStyle.remove(), { once: true });
-      window.print();
-      printStyle.remove();
-    }, 900);
+  const handleDownloadPdf = async () => {
+    if (!book || !bookRef.current || isPdfSaving) return;
+    setIsPdfSaving(true);
+    setPdfSaveMessage(null);
+
+    const safeBaseName = (book.title || 'AetherScribe')
+      .normalize('NFKC')
+      .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '')
+      .trim()
+      .replace(/\s+/g, '_')
+      .slice(0, 100) || 'AetherScribe_Manuscript';
+    const fileName = safeBaseName + '_Manuscript.pdf';
+    let printStyle: HTMLStyleElement | null = null;
+    let browserPdfStyle: HTMLStyleElement | null = null;
+    let browserPdfWrapper: HTMLDivElement | null = null;
+
+    try {
+      if (document.fonts?.ready) await document.fonts.ready;
+
+      if (window.aetherDesktop?.savePdf) {
+        // Electron uses Chromium's native printToPDF, so Bangla/Arabic text stays
+        // selectable and the existing A4 print layout is preserved.
+        printStyle = document.createElement('style');
+        printStyle.setAttribute('data-aetherscribe-print-settings', 'true');
+        const margin = PRINT_MARGIN_CM[displayConfig.pageMargin ?? 'standard'];
+        printStyle.textContent = `@media print { @page { size: A4; margin: ${margin}; } }`;
+        document.head.appendChild(printStyle);
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+        const result = await window.aetherDesktop.savePdf(fileName);
+        if (!result.saved) throw new Error('The PDF could not be saved. Please click Download PDF again.');
+        const savedName = result.filePath?.split(/[\\/]/).pop() ?? fileName;
+        setPdfSaveMessage(`PDF downloaded to Downloads: ${savedName}`);
+      } else {
+        // Browser build: render the manuscript directly to a downloadable A4 PDF.
+        const html2pdfModule = await import('html2pdf.js');
+        const html2pdf = html2pdfModule.default;
+        if (typeof html2pdf !== 'function') throw new Error('The PDF engine could not be loaded. Refresh the page and try again.');
+
+        const clone = bookRef.current.cloneNode(true) as HTMLDivElement;
+        clone.classList.remove('reader-theme-night', 'reader-theme-sepia');
+        clone.classList.add('reader-theme-paper', 'aetherscribe-pdf-render');
+        clone.style.width = '612px';
+        clone.style.maxWidth = '612px';
+        clone.style.padding = '0';
+        clone.style.margin = '0';
+        clone.style.minHeight = '0';
+        clone.style.border = '0';
+        clone.style.borderRadius = '0';
+        clone.style.boxShadow = 'none';
+        clone.style.background = '#ffffff';
+        clone.style.color = '#18181b';
+        clone.querySelectorAll('.no-print').forEach((element) => element.remove());
+
+        browserPdfStyle = document.createElement('style');
+        browserPdfStyle.textContent = `
+          .aetherscribe-pdf-render { background:#fff !important; color:#18181b !important; overflow:visible !important; }
+          .aetherscribe-pdf-render .book-title-page { min-height:870px !important; display:flex !important; flex-direction:column !important; justify-content:center !important; padding:40px 0 !important; margin:0 !important; border:0 !important; }
+          .aetherscribe-pdf-render .book-title-page h1 { font-size:46px !important; line-height:1.12 !important; overflow-wrap:anywhere; }
+          .aetherscribe-pdf-render .book-opening-note { min-height:0 !important; padding:70px 0 !important; margin:0 !important; }
+          .aetherscribe-pdf-render .book-toc { padding:35px 0 !important; margin:0 !important; }
+          .aetherscribe-pdf-render .chapter-page { padding-top:28px !important; margin:0 !important; }
+          .aetherscribe-pdf-render .chapter-title-container { margin-bottom:28px !important; break-after:avoid !important; page-break-after:avoid !important; }
+          .aetherscribe-pdf-render .chapter-title-container h2 { font-size:34px !important; line-height:1.2 !important; }
+          .aetherscribe-pdf-render .chapter-body { color:#18181b !important; font-size:15px !important; line-height:1.75 !important; text-align:justify !important; }
+          .aetherscribe-pdf-render .chapter-body p { color:#18181b !important; margin-bottom:0.8em !important; }
+          .aetherscribe-pdf-render .page-break { break-before:page !important; page-break-before:always !important; }
+          .aetherscribe-pdf-render blockquote, .aetherscribe-pdf-render img { break-inside:avoid !important; page-break-inside:avoid !important; }
+        `;
+        document.head.appendChild(browserPdfStyle);
+
+        browserPdfWrapper = document.createElement('div');
+        browserPdfWrapper.style.cssText = 'position:fixed;left:-12000px;top:0;width:612px;z-index:-1;pointer-events:none;background:#fff;';
+        browserPdfWrapper.appendChild(clone);
+        document.body.appendChild(browserPdfWrapper);
+
+        await html2pdf().set({
+          filename: fileName,
+          margin: [22, 24, 22, 24],
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: {
+            scale: 1.5,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+            windowWidth: 612,
+            scrollX: 0,
+            scrollY: 0,
+            logging: false,
+          },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
+          pagebreak: {
+            mode: ['css', 'legacy'],
+            before: ['.page-break'],
+            avoid: ['.chapter-title-container', 'blockquote', 'img'],
+          },
+        }).from(clone).save();
+
+        setPdfSaveMessage('PDF download started.');
+      }
+    } catch (error) {
+      console.error('PDF export failed:', error);
+      setPdfSaveMessage(error instanceof Error ? error.message : 'Unable to create the PDF. Please try again.');
+    } finally {
+      printStyle?.remove();
+      browserPdfStyle?.remove();
+      browserPdfWrapper?.remove();
+      setIsPdfSaving(false);
+    }
   };
 
   const saveAsDocx = async () => {
@@ -627,28 +724,6 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
 
   return (
     <div className="min-h-screen flex flex-col relative">
-      {/* PDF Print Tip Overlay */}
-      {showPrintTip && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
-          <div className="bg-zinc-900 border border-zinc-800 p-8 rounded-3xl shadow-2xl max-w-sm text-center">
-            <div className="w-16 h-16 bg-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6">
-               <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-               </svg>
-            </div>
-            <h3 className="text-xl font-bold text-white mb-2">Save as PDF</h3>
-            <p className="text-zinc-400 mb-6">
-              In the print window that opens next, please select <strong>"Save as PDF"</strong> as the Destination to download your book.
-            </p>
-            <div className="flex gap-2 justify-center">
-               <div className="w-1 h-1 bg-indigo-500 rounded-full animate-bounce"></div>
-               <div className="w-1 h-1 bg-indigo-500 rounded-full animate-bounce delay-100"></div>
-               <div className="w-1 h-1 bg-indigo-500 rounded-full animate-bounce delay-200"></div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {isSettingsOpen && window.aetherDesktop && (
         <div className="no-print fixed inset-0 z-[110] flex justify-end bg-black/75 backdrop-blur-sm" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !apiKeyBusy) setIsSettingsOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="api-key-title" className="h-full w-full max-w-lg overflow-y-auto border-l border-zinc-700 bg-zinc-950 p-6 sm:p-8 shadow-2xl">
@@ -728,12 +803,13 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                 {isDocxSaving ? 'Saving DOCX' : 'Save DOCX'}
               </Button>
               {docxSaveMessage && <span className="max-w-[220px] text-[11px] text-zinc-400" role="status">{docxSaveMessage}</span>}
-              <Button onClick={handlePrint} variant="primary" className="px-6">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                </svg>
-                PDF / Print
+              <Button onClick={handleDownloadPdf} variant="primary" className="px-6" isLoading={isPdfSaving} disabled={!book?.chapters.length}>
+                {!isPdfSaving && <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M3 3a1 1 0 011-1h8a1 1 0 01.707.293l4 4A1 1 0 0117 7v10a2 2 0 01-2 2H5a2 2 0 01-2-2V3zm8 0v4h4l-4-4zM9 9a1 1 0 012 0v3.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 111.414-1.414L9 12.586V9z" clipRule="evenodd" />
+                </svg>}
+                {isPdfSaving ? 'Creating PDF…' : 'Download PDF'}
               </Button>
+              {pdfSaveMessage && <span className="max-w-[260px] text-[11px] text-zinc-400" role="status">{pdfSaveMessage}</span>}
             </div>
           )}
           {status === GenerationState.IDLE && (
@@ -953,7 +1029,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                        Manuscript Ready
                     </p>
                     <p className="text-zinc-500 text-xs leading-relaxed">
-                       আপনার বইটি সম্পূর্ণ হয়েছে। PDF আকারে সেভ করতে "PDF / Print" বাটনে ক্লিক করুন।
+                       আপনার বইটি সম্পূর্ণ হয়েছে। PDF ফাইল ডাউনলোড করতে "Download PDF" বাটনে ক্লিক করুন।
                     </p>
                   </div>
                 )}
