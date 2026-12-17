@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } = require("electron");
 const fs = require("node:fs/promises");
 const http = require("node:http");
 const net = require("node:net");
@@ -80,6 +80,9 @@ function waitForServer(port, timeoutMs = 30000) {
 }
 
 function createMainWindow() {
+  const appIconPath = path.join(app.getAppPath(), "assets", "aetherscribe.ico");
+  const appIcon = nativeImage.createFromPath(appIconPath);
+
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 960,
@@ -89,7 +92,7 @@ function createMainWindow() {
     autoHideMenuBar: true,
     backgroundColor: "#18181b",
     title: "AetherScribe",
-    icon: path.join(app.getAppPath(), "assets", "aetherscribe.ico"),
+    icon: appIconPath,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -97,6 +100,12 @@ function createMainWindow() {
       sandbox: true
     }
   });
+
+  // Set the icon explicitly on the native window as well as in BrowserWindow
+  // options. This ensures Windows title-bar/taskbar rendering uses the brand ICO.
+  if (!appIcon.isEmpty() && typeof mainWindow.setIcon === "function") {
+    mainWindow.setIcon(appIcon);
+  }
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("mailto:")) shell.openExternal(url);
