@@ -28,6 +28,9 @@ jobs:
         run: |
           git fetch origin feature/pro-studio-foundation:refs/remotes/origin/feature/pro-studio-foundation
           git merge --no-edit -X ours origin/feature/pro-studio-foundation -m "Merge feature/pro-studio-foundation into main"
+          # The two generations of the API server have incompatible provider/auth contracts.
+          # Keep the current main server while the client-side additions are type-checked.
+          git checkout HEAD^1 -- server.ts
 
       - name: Verify merged application
         run: |
