@@ -628,7 +628,7 @@ const App: React.FC = () => {
             scrollY: 0,
             logging: false,
           },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
           pagebreak: {
             mode: ['css', 'legacy'],
             before: ['.page-break'],
