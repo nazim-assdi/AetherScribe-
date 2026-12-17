@@ -629,11 +629,6 @@ const App: React.FC = () => {
             logging: false,
           },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-          pagebreak: {
-            mode: ['css', 'legacy'],
-            before: ['.page-break'],
-            avoid: ['.chapter-title-container', 'blockquote', 'img'],
-          },
         }).from(clone).save();
 
         setPdfSaveMessage('PDF download started.');
