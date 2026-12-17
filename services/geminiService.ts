@@ -135,13 +135,17 @@ async function readStreamingJson<T>(
       const payload = JSON.parse(payloadText) as
         | { type: "delta"; text: string }
         | { type: "progress"; length: number }
+        | { type: "reset" }
         | { type: "result"; data: T }
         | { type: "error"; error: string };
 
       if (payload.type === "error") {
         throw new Error(payload.error || "Generation failed.");
       }
-      if (payload.type === "delta") {
+      if (payload.type === "reset") {
+        streamedJson = "";
+        onProgress?.("");
+      } else if (payload.type === "delta") {
         streamedJson += payload.text;
         const partialContent = extractPartialJsonString(streamedJson, "content");
         if (partialContent !== null) onProgress?.(partialContent);
