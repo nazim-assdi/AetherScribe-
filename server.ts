@@ -72,18 +72,18 @@ function errorText(error: unknown): string {
 
 function isDailyQuotaError(error: unknown): boolean {
   const message = errorText(error);
-  return /GenerateRequestsPerDay|RequestsPerDay|per\\s+day|daily\\s+(?:request|quota|limit)|spend\\s+cap|spending\\s+limit|prepay\\s+balance|insufficient\\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
+  return /GenerateRequestsPerDay|RequestsPerDay|per\s+day|daily\s+(?:request|quota|limit)|spend\s+cap|spending\s+limit|prepay\s+balance|insufficient\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
 }
 
 function isProjectBillingLimitError(error: unknown): boolean {
   const message = errorText(error);
-  return /(?:project|billing account)?\\s*(?:monthly\\s+)?spend(?:ing)?\\s+(?:cap|limit)|billing account.{0,40}(?:cap|limit|exceed)|prepay(?:ment)?\\s+balance|insufficient\\s+funds|payment required/i.test(message);
+  return /(?:project|billing account)?\s*(?:monthly\s+)?spend(?:ing)?\s+(?:cap|limit)|billing account.{0,40}(?:cap|limit|exceed)|prepay(?:ment)?\s+balance|insufficient\s+funds|payment required/i.test(message);
 }
 
 function isModelDailyQuotaError(error: unknown): boolean {
   if (isProjectBillingLimitError(error)) return false;
   const message = errorText(error);
-  return /GenerateRequestsPerDay|GenerateContentRequestsPerDay|RequestsPerDay|requests?\\s+per\\s+day|daily\\s+(?:request|quota|limit)|limit exceeded on Free Tier/i.test(message);
+  return /GenerateRequestsPerDay|GenerateContentRequestsPerDay|RequestsPerDay|requests?\s+per\s+day|daily\s+(?:request|quota|limit)|limit exceeded on Free Tier/i.test(message);
 }
 
 function isTemporaryCapacityError(error: unknown): boolean {
@@ -196,7 +196,7 @@ function extractErrorMessage(error: unknown): string {
   const raw = errorText(error);
   const status = extractErrorStatus(error);
 
-  if (error instanceof HttpError && /AetherScribe tried Gemini 3\\.8 Flash|project or billing spend cap/i.test(error.message)) {
+  if (error instanceof HttpError && /AetherScribe tried Gemini 3\.8 Flash|project or billing spend cap/i.test(error.message)) {
     return error.message;
   }
   if (isProjectBillingLimitError(error)) {
