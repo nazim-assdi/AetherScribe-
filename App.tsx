@@ -5,6 +5,7 @@ import { generateBookStructure, generateBookInsights, generateChapterContent } f
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
 import { createManuscriptDocx } from './services/docxExport';
+import { normalizeChapterInlineText, parseChapterContent } from './services/chapterContent';
 
 declare global {
   interface Window {
@@ -50,7 +51,8 @@ const PRINT_MARGIN_CM: Record<BookConfig['pageMargin'], string> = {
 };
 
 const formatInlineText = (value: string): React.ReactNode[] => {
-  const tokens = value.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*)/g);
+  const normalized = normalizeChapterInlineText(value);
+  const tokens = normalized.split(/(\\*\\*[^*]+\\*\\*|__[^_]+__|\\*[^*\\n]+\\*)/g);
   return tokens.map((token, index) => {
     if ((token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))) {
       return <strong key={index} className="font-semibold text-inherit">{token.slice(2, -2)}</strong>;
@@ -63,54 +65,84 @@ const formatInlineText = (value: string): React.ReactNode[] => {
 };
 
 const renderChapterContent = (raw: string): React.ReactNode[] => {
-  const blocks = raw.replace(/\r/g, '').split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean);
-  let inReferences = false;
-
-  return blocks.map((block, index) => {
-    const headingMatch = block.match(/^#{1,3}\s+(.+)$/);
-    const plainHeading = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)[:：]?$/i.test(block);
-    if (headingMatch || plainHeading) {
-      const heading = headingMatch ? headingMatch[1] : block;
-      inReferences = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)/i.test(heading);
+  return parseChapterContent(raw).map((block, index) => {
+    if (block.type === 'heading') {
+      const headingClass = block.isReferences ? ' references-heading' : '';
       return (
-        <h3 key={index} className={`chapter-section-heading title-font text-2xl md:text-[1.7rem] font-bold mt-10 mb-4 pb-2 border-b border-zinc-200/80 ${inReferences ? 'references-heading' : ''}`}>
-          {formatInlineText(heading.replace(/^\*\*|\*\*$/g, ''))}
+        <h3
+          key={index}
+          data-level={block.level}
+          className={`chapter-section-heading level-${Math.min(block.level, 6)} title-font font-bold mt-10 mb-4 pb-2 ${headingClass}`}
+        >
+          <span className="chapter-heading-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.8l2.15 6.95L21.1 12l-6.95 2.15L12 21.1l-2.15-6.95L2.9 12l6.95-2.25L12 2.8Z" fill="currentColor" />
+              <circle cx="19.2" cy="5" r="1.35" fill="currentColor" opacity=".55" />
+            </svg>
+          </span>
+          <span>{formatInlineText(block.text)}</span>
         </h3>
       );
     }
 
-    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
-    const isBulletList = lines.length > 0 && lines.every((line) => /^[-*•]\s+/.test(line));
-    const isNumberedList = lines.length > 0 && lines.every((line) => /^\d+[.)]\s+/.test(line));
-
-    if (isBulletList || isNumberedList) {
-      const ListTag = isBulletList ? 'ul' : 'ol';
+    if (block.type === 'equation') {
       return (
-        <ListTag key={index} className={`chapter-list ${isNumberedList ? 'list-decimal' : 'list-disc'} pl-7 my-5 space-y-2.5 text-[0.96em]`}>
-          {lines.map((line, lineIndex) => (
-            <li key={lineIndex} className="pl-1">{formatInlineText(line.replace(/^([-*•]|\d+[.)])\s+/, ''))}</li>
+        <div key={index} className="chapter-equation" role="math" aria-label={block.text}>
+          <span className="chapter-equation-symbol" aria-hidden="true">ƒx</span>
+          <div className="chapter-equation-text">{formatInlineText(block.text)}</div>
+        </div>
+      );
+    }
+
+    if (block.type === 'bullet-list' || block.type === 'numbered-list') {
+      const ListTag = block.type === 'bullet-list' ? 'ul' : 'ol';
+      return (
+        <ListTag
+          key={index}
+          className={`chapter-list ${block.type === 'numbered-list' ? 'list-decimal' : 'list-disc'} pl-7 my-5 space-y-2.5 text-[0.96em]`}
+        >
+          {block.items.map((item, itemIndex) => (
+            <li key={itemIndex} className="pl-1">{formatInlineText(item)}</li>
           ))}
         </ListTag>
       );
     }
 
-    if (/^(key idea|main idea|remember|মূল কথা|মনে রাখুন|মনে রাখবে|সারকথা)\s*[:—-]/i.test(block)) {
+    if (block.type === 'callout') {
       return (
         <div key={index} className="chapter-key-idea my-6 rounded-xl border-l-4 border-indigo-500 bg-indigo-50/70 px-5 py-4 text-[0.96em] leading-relaxed">
-          {formatInlineText(block)}
+          {formatInlineText(block.text)}
         </div>
       );
     }
 
-    if (inReferences) {
-      return <p key={index} className="reference-entry text-[0.88em] leading-relaxed pl-4 border-l-2 border-zinc-200 mb-3">{formatInlineText(block)}</p>;
+    if (block.type === 'quote') {
+      return (
+        <blockquote key={index} className="my-6 border-l-4 border-zinc-300 pl-5 italic text-zinc-600">
+          {formatInlineText(block.text)}
+        </blockquote>
+      );
     }
 
-    if (block.startsWith('>')) {
-      return <blockquote key={index} className="my-6 border-l-4 border-zinc-300 pl-5 italic text-zinc-600">{formatInlineText(block.replace(/^>\s?/, ''))}</blockquote>;
+    if (block.isReferences) {
+      return (
+        <p key={index} className="reference-entry text-[0.88em] leading-relaxed pl-4 border-l-2 border-zinc-200 mb-3">
+          {formatInlineText(block.text)}
+        </p>
+      );
     }
 
-    return <p key={index} className="chapter-paragraph mb-5">{lines.map((line, lineIndex) => <React.Fragment key={lineIndex}>{lineIndex > 0 && <br />}{formatInlineText(line)}</React.Fragment>)}</p>;
+    const lines = block.text.split('\\n');
+    return (
+      <p key={index} className="chapter-paragraph mb-5">
+        {lines.map((line, lineIndex) => (
+          <React.Fragment key={lineIndex}>
+            {lineIndex > 0 && <br />}
+            {formatInlineText(line)}
+          </React.Fragment>
+        ))}
+      </p>
+    );
   });
 };
 
