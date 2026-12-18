@@ -1,12 +1,15 @@
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   HeadingLevel,
   Packer,
   Paragraph,
+  ShadingType,
   TextRun,
 } from "docx";
 import type { Book, Chapter } from "../types";
+import { normalizeChapterInlineText, parseChapterContent } from "./chapterContent";
 
 function safeFileBaseName(value: string): string {
   return value
@@ -18,7 +21,8 @@ function safeFileBaseName(value: string): string {
 }
 
 function inlineRuns(value: string): TextRun[] {
-  const tokens = value.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*)/g).filter(Boolean);
+  const normalized = normalizeChapterInlineText(value);
+  const tokens = normalized.split(/(\\*\\*[^*]+\\*\\*|__[^_]+__|\\*[^*\\n]+\\*)/g).filter(Boolean);
   return tokens.map((token) => {
     if ((token.startsWith("**") && token.endsWith("**")) ||
         (token.startsWith("__") && token.endsWith("__"))) {
@@ -32,59 +36,87 @@ function inlineRuns(value: string): TextRun[] {
 }
 
 function chapterParagraphs(chapter: Chapter): Paragraph[] {
-  const blocks = chapter.content
-    .replace(/\r/g, "")
-    .split(/\n\s*\n/)
-    .map((block) => block.trim())
-    .filter(Boolean);
-
   const paragraphs: Paragraph[] = [];
-  let inReferences = false;
 
-  for (const block of blocks) {
-    const heading = block.match(/^#{1,3}\s+(.+)$/);
-    const plainHeading = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)[:：]?$/i.test(block);
-    if (heading || plainHeading) {
-      const title = heading ? heading[1] : block;
-      inReferences = /^(references|bibliography|sources|further reading|তথ্যসূত্র|গ্রন্থপঞ্জি|সূত্রতালিকা|আরও পড়ুন)/i.test(title);
-      const level = heading?.[0].match(/^#+/)?.[0].length ?? 2;
+  for (const block of parseChapterContent(chapter.content)) {
+    if (block.type === "heading") {
+      const headingLevel = block.level <= 1
+        ? HeadingLevel.HEADING_2
+        : block.level === 2
+          ? HeadingLevel.HEADING_3
+          : HeadingLevel.HEADING_4;
       paragraphs.push(new Paragraph({
-        children: inlineRuns(title.replace(/^\*\*|\*\*$/g, "")),
-        heading: level <= 1 ? HeadingLevel.HEADING_2 : level === 2 ? HeadingLevel.HEADING_3 : HeadingLevel.HEADING_4,
-        spacing: { before: 260, after: 120 },
+        children: [
+          new TextRun({ text: "✦", bold: true, color: "5B5BD6", size: 28 }),
+          new TextRun({ text: "  " + block.text, bold: true, color: "25253A", size: block.level <= 2 ? 30 : 26 }),
+        ],
+        heading: headingLevel,
+        border: {
+          bottom: { style: BorderStyle.SINGLE, size: 5, color: "DCE0EE", space: 7 },
+        },
+        spacing: { before: 300, after: 150 },
       }));
       continue;
     }
 
-    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
-    const isBullets = lines.length > 0 && lines.every((line) => /^[-*•]\s+/.test(line));
-    const isNumbered = lines.length > 0 && lines.every((line) => /^\d+[.)]\s+/.test(line));
-
-    if (isBullets) {
-      for (const line of lines) {
-        paragraphs.push(new Paragraph({
-          children: inlineRuns(line.replace(/^[-*•]\s+/, "")),
-          bullet: { level: 0 },
-          spacing: { after: 90 },
-        }));
-      }
-      continue;
-    }
-
-    if (isNumbered) {
-      for (const line of lines) {
-        paragraphs.push(new Paragraph({
-          children: inlineRuns(line),
-          indent: { left: 360 },
-          spacing: { after: 90 },
-        }));
-      }
-      continue;
-    }
-
-    if (block.startsWith(">")) {
+    if (block.type === "equation") {
       paragraphs.push(new Paragraph({
-        children: inlineRuns(block.replace(/^>\s?/, "")),
+        children: [
+          new TextRun({ text: "ƒx", bold: true, color: "5B5BD6", size: 22 }),
+          new TextRun({ text: "   " + block.text, bold: true, color: "27272A", size: 25 }),
+        ],
+        alignment: AlignmentType.CENTER,
+        shading: { type: ShadingType.CLEAR, fill: "F3F4FA", color: "auto" },
+        border: {
+          left: { style: BorderStyle.SINGLE, size: 18, color: "6366F1", space: 9 },
+        },
+        indent: { left: 220, right: 220 },
+        spacing: { before: 170, after: 230 },
+      }));
+      continue;
+    }
+
+    if (block.type === "bullet-list") {
+      for (const item of block.items) {
+        paragraphs.push(new Paragraph({
+          children: inlineRuns(item),
+          bullet: { level: 0 },
+          spacing: { after: 100 },
+        }));
+      }
+      continue;
+    }
+
+    if (block.type === "numbered-list") {
+      block.items.forEach((item, index) => {
+        paragraphs.push(new Paragraph({
+          children: [
+            new TextRun({ text: String(index + 1) + ". ", bold: true, color: "5B5BD6" }),
+            ...inlineRuns(item),
+          ],
+          indent: { left: 360 },
+          spacing: { after: 100 },
+        }));
+      });
+      continue;
+    }
+
+    if (block.type === "callout") {
+      paragraphs.push(new Paragraph({
+        children: inlineRuns(block.text),
+        shading: { type: ShadingType.CLEAR, fill: "F3F4F8", color: "auto" },
+        border: {
+          left: { style: BorderStyle.SINGLE, size: 18, color: "6366F1", space: 9 },
+        },
+        indent: { left: 220, right: 180 },
+        spacing: { before: 150, after: 220 },
+      }));
+      continue;
+    }
+
+    if (block.type === "quote") {
+      paragraphs.push(new Paragraph({
+        children: inlineRuns(block.text),
         indent: { left: 540, right: 360 },
         spacing: { before: 120, after: 180 },
       }));
@@ -92,9 +124,9 @@ function chapterParagraphs(chapter: Chapter): Paragraph[] {
     }
 
     paragraphs.push(new Paragraph({
-      children: inlineRuns(lines.join(" ")),
+      children: inlineRuns(block.text),
       alignment: AlignmentType.JUSTIFIED,
-      indent: inReferences ? { left: 300 } : { firstLine: 360 },
+      indent: block.isReferences ? { left: 300 } : { firstLine: 360 },
       spacing: { after: 180, line: 360 },
     }));
   }
