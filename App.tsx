@@ -637,6 +637,12 @@ const App: React.FC = () => {
           .aetherscribe-pdf-render .chapter-title-container h2 { font-size:34px !important; line-height:1.2 !important; }
           .aetherscribe-pdf-render .chapter-body { color:#18181b !important; font-size:15px !important; line-height:1.75 !important; text-align:justify !important; }
           .aetherscribe-pdf-render .chapter-body p { color:#18181b !important; margin-bottom:0.8em !important; }
+          .aetherscribe-pdf-render .chapter-section-heading { display:flex !important; align-items:center !important; gap:10px !important; border-bottom:1px solid #dce0ee !important; }
+          .aetherscribe-pdf-render .chapter-heading-mark { display:inline-grid !important; place-items:center !important; width:25px !important; height:25px !important; flex:0 0 25px !important; color:#5b5bd6 !important; background:#eef0ff !important; border-radius:8px !important; }
+          .aetherscribe-pdf-render .chapter-heading-mark svg { width:15px !important; height:15px !important; }
+          .aetherscribe-pdf-render .chapter-equation { display:flex !important; align-items:center !important; justify-content:center !important; gap:12px !important; max-width:100% !important; margin:0.55cm auto 0.65cm !important; padding:0.35cm 0.45cm !important; border:0.6pt solid #dfe2ef !important; border-left:3pt solid #6366f1 !important; border-radius:8pt !important; background:#f3f4fa !important; color:#18181b !important; text-align:center !important; break-inside:avoid !important; page-break-inside:avoid !important; }
+          .aetherscribe-pdf-render .chapter-equation-symbol { display:inline-grid !important; place-items:center !important; width:30px !important; height:30px !important; flex:0 0 30px !important; border-radius:8px !important; background:#e8eaff !important; color:#4f46e5 !important; }
+          .aetherscribe-pdf-render .chapter-equation-text { color:#18181b !important; font-size:15px !important; line-height:1.65 !important; overflow-wrap:anywhere !important; }
           .aetherscribe-pdf-render .page-break { break-before:page !important; page-break-before:always !important; }
           .aetherscribe-pdf-render blockquote, .aetherscribe-pdf-render img { break-inside:avoid !important; page-break-inside:avoid !important; }
         `;
