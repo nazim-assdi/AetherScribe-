@@ -74,6 +74,83 @@
       color: var(--reader-fg) !important;
       border-color: var(--reader-border) !important;
     }
+    .chapter-section-heading {
+      display: flex;
+      align-items: center;
+      gap: 0.72rem;
+      border-bottom: 1px solid var(--reader-border, #e4e4e7);
+      line-height: 1.3;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .chapter-heading-mark {
+      display: inline-grid;
+      flex: 0 0 29px;
+      width: 29px;
+      height: 29px;
+      place-items: center;
+      border-radius: 9px;
+      color: #5b5bd6;
+      background: #eef0ff;
+      box-shadow: inset 0 0 0 1px rgba(91, 91, 214, 0.14);
+    }
+    .chapter-heading-mark svg { width: 17px; height: 17px; }
+    .chapter-section-heading.level-1 { font-size: 1.8rem; }
+    .chapter-section-heading.level-2 { font-size: 1.55rem; }
+    .chapter-section-heading.level-3,
+    .chapter-section-heading.level-4 { font-size: 1.28rem; }
+    .chapter-section-heading.level-5,
+    .chapter-section-heading.level-6 { font-size: 1.12rem; }
+    .chapter-equation {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      width: fit-content;
+      max-width: 100%;
+      margin: 1.15rem auto 1.35rem;
+      padding: 14px 20px;
+      border: 1px solid var(--reader-border, #e4e4e7);
+      border-left: 4px solid #6366f1;
+      border-radius: 13px;
+      background: var(--reader-callout, #f3f4fa);
+      color: var(--reader-fg, #27272a);
+      text-align: center;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .chapter-equation-symbol {
+      display: inline-grid;
+      flex: 0 0 34px;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border-radius: 10px;
+      color: #4f46e5;
+      background: #e8eaff;
+      font-family: Georgia, serif;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -1px;
+    }
+    .chapter-equation-text {
+      min-width: 0;
+      font-family: 'Libre Baskerville', 'Nirmala UI', serif;
+      font-size: 1.02em;
+      font-weight: 600;
+      line-height: 1.75;
+      overflow-wrap: anywhere;
+    }
+    .reader-page .chapter-equation {
+      background: var(--reader-callout) !important;
+      border-color: var(--reader-border) !important;
+      border-left: 4px solid #6366f1 !important;
+      color: var(--reader-fg) !important;
+    }
+    .reader-page .chapter-equation-symbol {
+      background: #e8eaff !important;
+      color: #4f46e5 !important;
+    }
     .reader-page .chapter-key-idea {
       background: var(--reader-callout) !important;
       border-left-color: var(--reader-accent) !important;
@@ -177,6 +254,33 @@
         margin-bottom: 0.4cm !important;
         break-after: avoid;
         page-break-after: avoid;
+      }
+      .chapter-heading-mark {
+        color: #5b5bd6 !important;
+        background: #eef0ff !important;
+      }
+      .chapter-equation {
+        width: auto !important;
+        max-width: 100% !important;
+        margin: 0.55cm auto 0.65cm !important;
+        padding: 0.35cm 0.45cm !important;
+        border: 0.6pt solid #dfe2ef !important;
+        border-left: 3pt solid #6366f1 !important;
+        border-radius: 8pt !important;
+        background: #f3f4fa !important;
+        color: #18181b !important;
+        text-align: center !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+      .chapter-equation-symbol {
+        color: #4f46e5 !important;
+        background: #e8eaff !important;
+      }
+      .chapter-equation-text {
+        color: #18181b !important;
+        font-size: 10.8pt !important;
+        line-height: 1.6 !important;
       }
       .chapter-list {
         margin-top: 0.35cm !important;
