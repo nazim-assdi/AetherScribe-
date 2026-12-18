@@ -136,7 +136,7 @@ ipcMain.handle("aetherscribe:save-docx", async (_event, fileName, rawBytes) => {
     throw new Error("The Word document is empty or exceeds the 100 MB export limit.");
   }
 
-  const safeName = path.basename(fileName).replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_");
+  const safeName = path.basename(fileName).replace(/[<>:"/\\|?*]/g, "_").replace(/[\x00-\x1F]/g, "_");
   const suggestedName = safeName.toLowerCase().endsWith(".docx") ? safeName : safeName + ".docx";
   const saveOptions = {
     title: "Save AetherScribe Word Document",
