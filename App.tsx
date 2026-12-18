@@ -579,9 +579,10 @@ const App: React.FC = () => {
 
     const safeBaseName = (book.title || 'AetherScribe')
       .normalize('NFKC')
-      .replace(/[<>:"/\\|?*\\u0000-\\u001F]/g, '')
+      .replace(/[<>:"/\\|?*]/g, '')
+      .replace(/[\x00-\x1F]/g, '')
       .trim()
-      .replace(/\\s+/g, '_')
+      .replace(/\s+/g, '_')
       .slice(0, 100) || 'AetherScribe_Manuscript';
     const fileName = safeBaseName + '_Manuscript.pdf';
 
