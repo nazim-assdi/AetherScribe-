@@ -4,7 +4,8 @@ import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, C
 import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
-import { createManuscriptDocx } from './services/docxExport';
+import { createManuscriptDocxFromPdf } from './services/docxExport';
+import { createManuscriptPdfBlob } from './services/manuscriptPdf';
 import { normalizeChapterInlineText, parseChapterContent } from './services/chapterContent';
 
 declare global {
@@ -14,7 +15,7 @@ declare global {
       saveApiKey: (apiKey: string) => Promise<{ configured: boolean }>;
       clearApiKey: () => Promise<{ configured: boolean }>;
       saveDocx?: (fileName: string, bytes: Uint8Array) => Promise<{ saved: boolean; canceled: boolean; filePath?: string }>;
-      savePdf?: (fileName: string) => Promise<{ saved: boolean; filePath?: string }>;
+      savePdf?: (fileName: string, bytes: Uint8Array) => Promise<{ saved: boolean; filePath?: string }>;
     };
   }
 }
@@ -578,116 +579,50 @@ const App: React.FC = () => {
 
     const safeBaseName = (book.title || 'AetherScribe')
       .normalize('NFKC')
-      .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '')
+      .replace(/[<>:"/\\|?*\\u0000-\\u001F]/g, '')
       .trim()
-      .replace(/\s+/g, '_')
+      .replace(/\\s+/g, '_')
       .slice(0, 100) || 'AetherScribe_Manuscript';
     const fileName = safeBaseName + '_Manuscript.pdf';
-    let printStyle: HTMLStyleElement | null = null;
-    let browserPdfStyle: HTMLStyleElement | null = null;
-    let browserPdfWrapper: HTMLDivElement | null = null;
 
     try {
-      if (document.fonts?.ready) await document.fonts.ready;
-
+      // Both browser and desktop exports use the same PDF bytes as the layout source.
+      const pdfBlob = await createManuscriptPdfBlob(bookRef.current);
       if (window.aetherDesktop?.savePdf) {
-        // Electron uses Chromium's native printToPDF, so Bangla/Arabic text stays
-        // selectable and the existing A4 print layout is preserved.
-        printStyle = document.createElement('style');
-        printStyle.setAttribute('data-aetherscribe-print-settings', 'true');
-        const margin = PRINT_MARGIN_CM[displayConfig.pageMargin ?? 'standard'];
-        printStyle.textContent = `@media print { @page { size: A4; margin: ${margin}; } }`;
-        document.head.appendChild(printStyle);
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-
-        const result = await window.aetherDesktop.savePdf(fileName);
-        if (!result.saved) throw new Error('The PDF could not be saved. Please click Download PDF again.');
+        const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
+        const result = await window.aetherDesktop.savePdf(fileName, bytes);
+        if (!result.saved) throw new Error('The PDF could not be saved. Please try again.');
         const savedName = result.filePath?.split(/[\\/]/).pop() ?? fileName;
         setPdfSaveMessage(`PDF downloaded to Downloads: ${savedName}`);
       } else {
-        // Browser build: render the manuscript directly to a downloadable A4 PDF.
-        const html2pdfModule = await import('html2pdf.js');
-        const html2pdf = html2pdfModule.default;
-        if (typeof html2pdf !== 'function') throw new Error('The PDF engine could not be loaded. Refresh the page and try again.');
-
-        const clone = bookRef.current.cloneNode(true) as HTMLDivElement;
-        clone.classList.remove('reader-theme-night', 'reader-theme-sepia');
-        clone.classList.add('reader-theme-paper', 'aetherscribe-pdf-render');
-        clone.style.width = '612px';
-        clone.style.maxWidth = '612px';
-        clone.style.padding = '0';
-        clone.style.margin = '0';
-        clone.style.minHeight = '0';
-        clone.style.border = '0';
-        clone.style.borderRadius = '0';
-        clone.style.boxShadow = 'none';
-        clone.style.background = '#ffffff';
-        clone.style.color = '#18181b';
-        clone.querySelectorAll('.no-print').forEach((element) => element.remove());
-
-        browserPdfStyle = document.createElement('style');
-        browserPdfStyle.textContent = `
-          .aetherscribe-pdf-render { background:#fff !important; color:#18181b !important; overflow:visible !important; }
-          .aetherscribe-pdf-render .book-title-page { min-height:870px !important; display:flex !important; flex-direction:column !important; justify-content:center !important; padding:40px 0 !important; margin:0 !important; border:0 !important; }
-          .aetherscribe-pdf-render .book-title-page h1 { font-size:46px !important; line-height:1.12 !important; overflow-wrap:anywhere; }
-          .aetherscribe-pdf-render .book-opening-note { min-height:0 !important; padding:70px 0 !important; margin:0 !important; }
-          .aetherscribe-pdf-render .book-toc { padding:35px 0 !important; margin:0 !important; }
-          .aetherscribe-pdf-render .chapter-page { padding-top:28px !important; margin:0 !important; }
-          .aetherscribe-pdf-render .chapter-title-container { margin-bottom:28px !important; break-after:avoid !important; page-break-after:avoid !important; }
-          .aetherscribe-pdf-render .chapter-title-container h2 { font-size:34px !important; line-height:1.2 !important; }
-          .aetherscribe-pdf-render .chapter-body { color:#18181b !important; font-size:15px !important; line-height:1.75 !important; text-align:justify !important; }
-          .aetherscribe-pdf-render .chapter-body p { color:#18181b !important; margin-bottom:0.8em !important; }
-          .aetherscribe-pdf-render .chapter-section-heading { display:flex !important; align-items:center !important; gap:10px !important; border-bottom:1px solid #dce0ee !important; }
-          .aetherscribe-pdf-render .chapter-heading-mark { display:inline-grid !important; place-items:center !important; width:25px !important; height:25px !important; flex:0 0 25px !important; color:#5b5bd6 !important; background:#eef0ff !important; border-radius:8px !important; }
-          .aetherscribe-pdf-render .chapter-heading-mark svg { width:15px !important; height:15px !important; }
-          .aetherscribe-pdf-render .chapter-equation { display:flex !important; align-items:center !important; justify-content:center !important; gap:12px !important; max-width:100% !important; margin:0.55cm auto 0.65cm !important; padding:0.35cm 0.45cm !important; border:0.6pt solid #dfe2ef !important; border-left:3pt solid #6366f1 !important; border-radius:8pt !important; background:#f3f4fa !important; color:#18181b !important; text-align:center !important; break-inside:avoid !important; page-break-inside:avoid !important; }
-          .aetherscribe-pdf-render .chapter-equation-symbol { display:inline-grid !important; place-items:center !important; width:30px !important; height:30px !important; flex:0 0 30px !important; border-radius:8px !important; background:#e8eaff !important; color:#4f46e5 !important; }
-          .aetherscribe-pdf-render .chapter-equation-text { color:#18181b !important; font-size:15px !important; line-height:1.65 !important; overflow-wrap:anywhere !important; }
-          .aetherscribe-pdf-render .page-break { break-before:page !important; page-break-before:always !important; }
-          .aetherscribe-pdf-render blockquote, .aetherscribe-pdf-render img { break-inside:avoid !important; page-break-inside:avoid !important; }
-        `;
-        document.head.appendChild(browserPdfStyle);
-
-        browserPdfWrapper = document.createElement('div');
-        browserPdfWrapper.style.cssText = 'position:fixed;left:-12000px;top:0;width:612px;z-index:-1;pointer-events:none;background:#fff;';
-        browserPdfWrapper.appendChild(clone);
-        document.body.appendChild(browserPdfWrapper);
-
-        await html2pdf().set({
-          filename: fileName,
-          margin: [22, 24, 22, 24],
-          image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: {
-            scale: 1.5,
-            useCORS: true,
-            backgroundColor: '#ffffff',
-            windowWidth: 612,
-            scrollX: 0,
-            scrollY: 0,
-            logging: false,
-          },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        }).from(clone).save();
-
+        const url = URL.createObjectURL(pdfBlob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         setPdfSaveMessage('PDF download started.');
       }
     } catch (error) {
       console.error('PDF export failed:', error);
       setPdfSaveMessage(error instanceof Error ? error.message : 'Unable to create the PDF. Please try again.');
     } finally {
-      printStyle?.remove();
-      browserPdfStyle?.remove();
-      browserPdfWrapper?.remove();
       setIsPdfSaving(false);
     }
   };
 
   const saveAsDocx = async () => {
-    if (!book || isDocxSaving) return;
+    if (!book || !bookRef.current || isDocxSaving) return;
     setIsDocxSaving(true);
     setDocxSaveMessage(null);
     try {
-      const { blob, fileName } = await createManuscriptDocx(book, creationMode === 'book-insights');
+      // The Word file is built from the exact same PDF, page-by-page.
+      const pdfBlob = await createManuscriptPdfBlob(bookRef.current);
+      const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
+      const { blob, fileName } = await createManuscriptDocxFromPdf(pdfBytes, book);
+
       if (window.aetherDesktop?.saveDocx) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const result = await window.aetherDesktop.saveDocx(fileName, bytes);
@@ -699,7 +634,7 @@ const App: React.FC = () => {
           throw new Error('The Word document was not saved. Choose a location and try again.');
         }
         const savedName = result.filePath?.split(/[\\/]/).pop() ?? fileName;
-        setDocxSaveMessage(`Saved: ${savedName}`);
+        setDocxSaveMessage(`Saved exact-layout Word copy: ${savedName}`);
       } else {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -709,11 +644,11 @@ const App: React.FC = () => {
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setDocxSaveMessage('Word document downloaded.');
+        setDocxSaveMessage('Exact-layout Word document downloaded.');
       }
     } catch (error) {
-      console.error('DOCX export failed:', error);
-      setDocxSaveMessage(error instanceof Error ? error.message : 'Unable to save the Word document. Please try again.');
+      console.error('Exact-layout DOCX export failed:', error);
+      setDocxSaveMessage(error instanceof Error ? error.message : 'Unable to create the exact-layout Word document.');
     } finally {
       setIsDocxSaving(false);
     }
@@ -832,8 +767,8 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <Button onClick={copyToClipboard} variant="secondary" title="Copy the complete manuscript">
                 {isCopied ? 'Copied' : 'Copy'}
               </Button>
-              <Button onClick={saveAsDocx} variant="primary" title="Save an editable Microsoft Word document" isLoading={isDocxSaving}>
-                {isDocxSaving ? 'Saving DOCX' : 'Save DOCX'}
+              <Button onClick={saveAsDocx} variant="primary" title="Save a Word document with pages matching the PDF exactly. Pages are images, not editable text." isLoading={isDocxSaving}>
+                {isDocxSaving ? 'Matching PDF pages…' : 'Save DOCX (Exact PDF)'}
               </Button>
               {docxSaveMessage && <span className="max-w-[220px] text-[11px] text-zinc-400" role="status">{docxSaveMessage}</span>}
               <Button onClick={handleDownloadPdf} variant="primary" className="px-6" isLoading={isPdfSaving} disabled={!book?.chapters.length}>
