@@ -152,26 +152,23 @@ ipcMain.handle("aetherscribe:save-docx", async (_event, fileName, rawBytes) => {
   return { saved: true, canceled: false, filePath: result.filePath };
 });
 
-ipcMain.handle("aetherscribe:save-pdf", async (event, fileName) => {
+ipcMain.handle("aetherscribe:save-pdf", async (_event, fileName, rawBytes) => {
   if (typeof fileName !== "string" || !fileName.trim()) {
     throw new Error("A valid PDF filename is required.");
   }
 
-  const safeName = path.basename(fileName).replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_");
-  const suggestedName = safeName.toLowerCase().endsWith(".pdf") ? safeName : safeName + ".pdf";
-  const pdfBytes = await event.sender.printToPDF({
-    pageSize: "A4",
-    printBackground: true,
-    preferCSSPageSize: true,
-    displayHeaderFooter: false,
-    margins: { top: 0.8, bottom: 0.8, left: 0.9, right: 0.9 },
-  });
-
-  if (!Buffer.isBuffer(pdfBytes) || pdfBytes.length < 100 || pdfBytes.length > 150 * 1024 * 1024 ||
+  const isByteArray = rawBytes instanceof Uint8Array || rawBytes instanceof ArrayBuffer;
+  if (!isByteArray) {
+    throw new Error("The PDF data is invalid. Please export the PDF again.");
+  }
+  const pdfBytes = rawBytes instanceof ArrayBuffer ? Buffer.from(rawBytes) : Buffer.from(rawBytes);
+  if (pdfBytes.length < 100 || pdfBytes.length > 150 * 1024 * 1024 ||
       pdfBytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
-    throw new Error("Chromium did not return a valid PDF. Please retry the export.");
+    throw new Error("The PDF is empty, invalid, or exceeds the 150 MB export limit.");
   }
 
+  const safeName = path.basename(fileName).replace(/[<>:"/\\|?*\\u0000-\\u001F]/g, "_");
+  const suggestedName = safeName.toLowerCase().endsWith(".pdf") ? safeName : safeName + ".pdf";
   const downloadsDirectory = app.getPath("downloads");
   await fs.mkdir(downloadsDirectory, { recursive: true });
 
