@@ -13,7 +13,7 @@ if (!process.env.GEMINI_API_KEY) {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_NAME = "gemini-3.5-flash-lite";
+const MODEL_NAME = "gemini-3.8-flash";
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -49,7 +49,7 @@ class HttpError extends Error {
   }
 }
 
-const FALLBACK_MODEL_NAMES = ["gemini-3.8-flash", "gemini-3.5-flash"] as const;
+const FALLBACK_MODEL_NAMES = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] as const;
 
 function errorText(error: unknown): string {
   if (error instanceof Error) {
@@ -72,21 +72,35 @@ function errorText(error: unknown): string {
 
 function isDailyQuotaError(error: unknown): boolean {
   const message = errorText(error);
-  return /GenerateRequestsPerDay|RequestsPerDay|per\s+day|daily\s+(?:request|quota|limit)|spend\s+cap|prepay\s+balance|insufficient\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
+  return /GenerateRequestsPerDay|RequestsPerDay|per\\s+day|daily\\s+(?:request|quota|limit)|spend\\s+cap|spending\\s+limit|prepay\\s+balance|insufficient\\s+funds|limit exceeded on Free Tier|quota exceeded.*billing/i.test(message);
+}
+
+function isProjectBillingLimitError(error: unknown): boolean {
+  const message = errorText(error);
+  return /(?:project|billing account)?\\s*(?:monthly\\s+)?spend(?:ing)?\\s+(?:cap|limit)|billing account.{0,40}(?:cap|limit|exceed)|prepay(?:ment)?\\s+balance|insufficient\\s+funds|payment required/i.test(message);
+}
+
+function isModelDailyQuotaError(error: unknown): boolean {
+  if (isProjectBillingLimitError(error)) return false;
+  const message = errorText(error);
+  return /GenerateRequestsPerDay|GenerateContentRequestsPerDay|RequestsPerDay|requests?\\s+per\\s+day|daily\\s+(?:request|quota|limit)|limit exceeded on Free Tier/i.test(message);
 }
 
 function isTemporaryCapacityError(error: unknown): boolean {
   const status = extractErrorStatus(error);
   const message = errorText(error);
-  if (isDailyQuotaError(error)) return false;
+  // A model-specific daily quota can be avoided by trying another model. A
+  // project/billing spend cap is shared and cannot be bypassed by model switching.
+  if (isProjectBillingLimitError(error)) return false;
+  if (isModelDailyQuotaError(error)) return true;
   return [408, 429, 500, 502, 503, 504, 529].includes(status) ||
     /high demand|overload(?:ed)?|temporarily unavailable|service unavailable|decode_preempted|server is busy|capacity temporarily/i.test(message);
 }
 
 /**
- * Gemini 3.5 Flash-Lite is the primary high-throughput model for book generation.
- * If its project-specific quota or temporary capacity is exhausted, retry the
- * complete request with the larger Flash models. Exact limits vary by project tier.
+ * Gemini 3.8 Flash is the primary writing model. If its model-specific quota
+ * or temporary capacity is exhausted, retry with independently limited Flash-Lite
+ * models. Project-wide billing limits are reported without pointless retries.
  */
 async function withModelFallback<T>(
   request: (model: string) => Promise<T>,
@@ -114,9 +128,16 @@ async function withModelFallback<T>(
   }
 
   const status = extractErrorStatus(lastError);
+  if (isProjectBillingLimitError(lastError)) {
+    throw new HttpError(
+      429,
+      "The Google AI Studio project or billing spend cap/prepaid balance is exhausted. Switching Gemini models cannot bypass a project-wide billing limit. Check AI Studio Billing and Spend. Your completed chapters remain saved; use Continue after the project limit is resolved."
+    );
+  }
+
   throw new HttpError(
     status === 429 ? 429 : 503,
-    "Gemini's primary model and backup models are temporarily unavailable. AetherScribe retried the complete request across its available models. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
+    "AetherScribe tried Gemini 3.8 Flash and its configured Flash-Lite backup models, but their available quotas or capacity are exhausted. No Gemini model has unlimited quota. Check the model-specific limits in AI Studio or continue after a quota reset. Your completed chapters remain saved; use Continue to retry the unfinished chapter."
   );
 }
 
@@ -175,8 +196,17 @@ function extractErrorMessage(error: unknown): string {
   const raw = errorText(error);
   const status = extractErrorStatus(error);
 
+  if (error instanceof HttpError && /AetherScribe tried Gemini 3\\.8 Flash|project or billing spend cap/i.test(error.message)) {
+    return error.message;
+  }
+  if (isProjectBillingLimitError(error)) {
+    return "The Google AI Studio project or billing spend cap/prepaid balance has been exhausted. Changing models will not bypass this project-wide limit. Check Billing and Spend in Google AI Studio.";
+  }
+  if (isModelDailyQuotaError(error)) {
+    return "The daily quota for this Gemini model has been reached. AetherScribe will try its independently limited backup models; if all are exhausted, continue after a quota reset or use a higher usage tier.";
+  }
   if (isDailyQuotaError(error)) {
-    return "Your Gemini API daily quota or project spending limit has been reached. Check the project's Usage, Rate Limits, and Billing pages in Google AI Studio. This is different from a temporary high-demand error.";
+    return "Your Gemini API quota has been reached. Check Usage, Rate Limits, Billing, and Spend in Google AI Studio.";
   }
   if (status === 429) {
     return "Gemini is rate-limiting requests for this project. The app has retried and attempted the fallback model. Check Google AI Studio Rate Limits and try again after the limit window resets.";
