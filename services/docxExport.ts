@@ -3,6 +3,7 @@ import {
   BorderStyle,
   Document,
   HeadingLevel,
+  ImageRun,
   Packer,
   Paragraph,
   ShadingType,
@@ -10,6 +11,8 @@ import {
 } from "docx";
 import type { Book, Chapter } from "../types";
 import { normalizeChapterInlineText, parseChapterContent } from "./chapterContent";
+import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 function safeFileBaseName(value: string): string {
   return value
@@ -232,6 +235,107 @@ export function buildManuscriptDocument(book: Book, isBookInsights = false): Doc
       children,
     }],
   });
+}
+
+/**
+ * Creates a page-faithful Word file by placing each rendered PDF page as a
+ * full-page image. The visible pages therefore match the source PDF instead
+ * of being reflowed by Word's independent layout engine.
+ */
+export async function createManuscriptDocxFromPdf(
+  pdfBytes: Uint8Array,
+  book: Book
+): Promise<{ blob: Blob; fileName: string }> {
+  if (!(pdfBytes instanceof Uint8Array) || pdfBytes.length < 100) {
+    throw new Error("The source PDF is empty or invalid.");
+  }
+
+  GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  const loadingTask = getDocument({
+    data: new Uint8Array(pdfBytes),
+    useSystemFonts: true,
+    isEvalSupported: false,
+  });
+  const pdf = await loadingTask.promise;
+
+  try {
+    if (pdf.numPages < 1 || pdf.numPages > 500) {
+      throw new Error("The PDF page count is outside the supported Word export range.");
+    }
+
+    const pageParagraphs: Paragraph[] = [];
+    const imageWidth = 793.7; // A4 width in CSS pixels at 96 DPI.
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) {
+        throw new Error("The page renderer could not allocate a canvas.");
+      }
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({
+        canvasContext: context,
+        viewport,
+        background: "#ffffff",
+      }).promise;
+
+      const imageBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("A Word page image could not be created."));
+        }, "image/png");
+      });
+      const imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
+      const imageHeight = imageWidth * (viewport.height / viewport.width);
+
+      pageParagraphs.push(new Paragraph({
+        children: [
+          new ImageRun({
+            data: imageBytes,
+            transformation: { width: imageWidth, height: imageHeight },
+          }),
+        ],
+        pageBreakBefore: pageNumber > 1,
+        alignment: AlignmentType.CENTER,
+        indent: { left: 0, right: 0 },
+        spacing: { before: 0, after: 0, line: 240 },
+      }));
+
+      page.cleanup();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+
+    const document = new Document({
+      creator: "AetherScribe",
+      title: book.title || "AetherScribe Manuscript",
+      subject: "Page-identical Word copy of the AetherScribe PDF export",
+      description: "Each Word page is rendered from the matching AetherScribe PDF page.",
+      sections: [{
+        properties: {
+          page: {
+            size: { width: 11906, height: 16838 },
+            margin: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+        children: pageParagraphs,
+      }],
+    });
+
+    const blob = await Packer.toBlob(document);
+    return {
+      blob,
+      fileName: `${safeFileBaseName(book.title)}_Manuscript_Exact_Layout.docx`,
+    };
+  } finally {
+    await pdf.destroy();
+  }
 }
 
 export async function createManuscriptDocx(book: Book, isBookInsights = false): Promise<{ blob: Blob; fileName: string }> {
