@@ -254,7 +254,6 @@ export async function createManuscriptDocxFromPdf(
   const loadingTask = getDocument({
     data: new Uint8Array(pdfBytes),
     useSystemFonts: true,
-    isEvalSupported: false,
   });
   const pdf = await loadingTask.promise;
 
@@ -268,7 +267,7 @@ export async function createManuscriptDocxFromPdf(
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const viewport = page.getViewport({ scale: 2 });
-      const canvas = document.createElement("canvas");
+      const canvas = window.document.createElement("canvas");
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
 
@@ -280,7 +279,7 @@ export async function createManuscriptDocxFromPdf(
       context.fillRect(0, 0, canvas.width, canvas.height);
 
       await page.render({
-        canvasContext: context,
+        canvas,
         viewport,
         background: "#ffffff",
       }).promise;
@@ -297,6 +296,7 @@ export async function createManuscriptDocxFromPdf(
       pageParagraphs.push(new Paragraph({
         children: [
           new ImageRun({
+            type: "png",
             data: imageBytes,
             transformation: { width: imageWidth, height: imageHeight },
           }),
@@ -312,7 +312,7 @@ export async function createManuscriptDocxFromPdf(
       canvas.height = 0;
     }
 
-    const document = new Document({
+    const wordDocument = new Document({
       creator: "AetherScribe",
       title: book.title || "AetherScribe Manuscript",
       subject: "Page-identical Word copy of the AetherScribe PDF export",
@@ -328,13 +328,13 @@ export async function createManuscriptDocxFromPdf(
       }],
     });
 
-    const blob = await Packer.toBlob(document);
+    const blob = await Packer.toBlob(wordDocument);
     return {
       blob,
       fileName: `${safeFileBaseName(book.title)}_Manuscript_Exact_Layout.docx`,
     };
   } finally {
-    await pdf.destroy();
+    await loadingTask.destroy();
   }
 }
 
