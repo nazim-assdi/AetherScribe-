@@ -132,8 +132,8 @@ ipcMain.handle("aetherscribe:save-docx", async (_event, fileName, rawBytes) => {
     throw new Error("The document data is invalid. Please export the Word document again.");
   }
   const bytes = rawBytes instanceof ArrayBuffer ? Buffer.from(rawBytes) : Buffer.from(rawBytes);
-  if (bytes.length < 100 || bytes.length > 100 * 1024 * 1024) {
-    throw new Error("The Word document is empty or exceeds the 100 MB export limit.");
+  if (bytes.length < 100 || bytes.length > 250 * 1024 * 1024) {
+    throw new Error("The Word document is empty or exceeds the 250 MB export limit.");
   }
 
   const safeName = path.basename(fileName).replace(/[<>:"/\\|?*]/g, "_").replace(/[\x00-\x1F]/g, "_");
