@@ -1,4 +1,5 @@
 import { BookConfig, ChapterPlan } from "../types";
+import { getSavedGeminiApiKey } from "./apiKeyStore";
 
 export interface BookStructureResponse {
   title: string;
@@ -28,6 +29,17 @@ export interface BookInsightsResponse {
 }
 
 type ProgressCallback = (partialText: string) => void;
+
+async function buildApiHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const apiKey = await getSavedGeminiApiKey();
+    if (apiKey) headers["X-Gemini-API-Key"] = apiKey;
+  } catch {
+    // A missing local key is handled by the server with a clear 401 response.
+  }
+  return headers;
+}
 
 export interface ChapterGenerationContext {
   genre?: string;
@@ -251,7 +263,7 @@ export const generateBookStructure = async (
 ): Promise<BookStructureResponse> => {
   const response = await fetch("/api/book/structure", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await buildApiHeaders(),
     body: JSON.stringify({
       topic,
       tone: config?.tone,
@@ -281,7 +293,7 @@ export const generateChapterContent = async (
 ): Promise<ChapterContentResponse> => {
   const response = await fetch("/api/book/chapter", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await buildApiHeaders(),
     body: JSON.stringify({
       bookTitle,
       chapterTitle,
@@ -310,7 +322,7 @@ export const generateBookInsights = async (
 ): Promise<BookInsightsResponse> => {
   const response = await fetch("/api/book/insights", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await buildApiHeaders(),
     body: JSON.stringify({
       bookTitle,
       tone: config?.tone,
