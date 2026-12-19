@@ -41,9 +41,9 @@ const REFERENCE_STYLE_LABELS: Record<BookConfig['referenceStyle'], string> = {
 };
 
 const PAGE_PADDING_CLASSES: Record<BookConfig['pageMargin'], string> = {
-  compact: 'p-8 md:p-12',
-  standard: 'p-10 md:p-16',
-  wide: 'p-12 md:p-20',
+  compact: 'p-5 sm:p-8 md:p-12',
+  standard: 'p-5 sm:p-10 md:p-16',
+  wide: 'p-5 sm:p-12 md:p-20',
 };
 
 const PRINT_MARGIN_CM: Record<BookConfig['pageMargin'], string> = {
@@ -203,6 +203,7 @@ const App: React.FC = () => {
   const [bookConfig, setBookConfig] = useState<BookConfig>(savedWorkspace?.bookConfig ?? savedWorkspace?.book.config ?? DEFAULT_BOOK_CONFIG);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAuthorSidebarOpen, setIsAuthorSidebarOpen] = useState(false);
   const projectFileInputRef = useRef<HTMLInputElement>(null);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
@@ -819,9 +820,9 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       )}
 
       {/* Top Header / Navigation */}
-      <nav className="no-print bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between sticky top-0 z-50 shadow-md">
-        <div className="flex items-center gap-3 cursor-pointer group" onClick={reset}>
-          <div className="w-10 h-10 overflow-hidden rounded-xl shadow-md shadow-indigo-950/30 transition-transform group-hover:scale-[1.03]">
+      <nav className="no-print bg-zinc-900 border-b border-zinc-800 px-3 sm:px-5 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-y-3 sticky top-0 z-50 shadow-md">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3 cursor-pointer group" onClick={reset}>
+          <div className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 overflow-hidden rounded-xl shadow-md shadow-indigo-950/30 transition-transform group-hover:scale-[1.03]">
             <img src="/aetherscribe.svg" alt="" className="h-full w-full object-cover" />
           </div>
           <div>
@@ -830,12 +831,18 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
           </div>
         </div>
         
-        <div className="flex items-center gap-4">
+        <div className="flex w-full sm:w-auto flex-wrap items-center justify-end gap-2 sm:gap-3">
+          {(status !== GenerationState.IDLE || book) && (
+            <button type="button" onClick={() => setIsAuthorSidebarOpen(true)} aria-expanded={isAuthorSidebarOpen} aria-controls="author-console-drawer" className="inline-flex lg:hidden items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              Console
+            </button>
+          )}
           <Button onClick={() => { setApiKeyError(null); setIsSettingsOpen(true); }} variant="secondary" className="whitespace-nowrap">
             <span className="inline-flex items-center gap-2"><span aria-hidden="true">⚙</span> Settings</span>
           </Button>
           {(status === GenerationState.COMPLETED || status === GenerationState.GENERATING_CONTENT || (status === GenerationState.ERROR && book)) && (
-            <div className="flex items-center gap-3 animate-in fade-in zoom-in duration-300">
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-2 animate-in fade-in zoom-in duration-300">
               {status === GenerationState.GENERATING_CONTENT ? (
                 <Button onClick={stopWriting} variant="secondary" className="border-red-500/30 text-red-400 hover:bg-red-500/10">
                   Stop Writing
@@ -866,7 +873,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <input 
                 type="text" 
                 placeholder={creationMode === 'full-book' ? 'বইয়ের বিষয় লিখুন...' : 'যে বইটির মূল কথা জানতে চান তার নাম লিখুন...'} 
-                className="bg-zinc-800/50 border border-zinc-700 rounded-xl px-3 sm:px-5 py-3 text-sm w-36 sm:w-64 lg:w-80 xl:w-96 focus:ring-2 focus:ring-indigo-500 outline-none text-zinc-100 placeholder:text-zinc-500 transition-all focus:bg-zinc-800"
+                className="min-w-0 flex-1 bg-zinc-800/50 border border-zinc-700 rounded-xl px-3 sm:px-5 py-3 text-sm w-24 sm:w-64 lg:w-80 xl:w-96 focus:ring-2 focus:ring-indigo-500 outline-none text-zinc-100 placeholder:text-zinc-500 transition-all focus:bg-zinc-800"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && startWriting()}
@@ -901,15 +908,15 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       />
 
       {/* Main Viewport */}
-      <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
+      <main className="flex-1 px-3 py-5 sm:px-5 sm:py-7 md:p-12 max-w-7xl mx-auto w-full min-w-0">
         {status === GenerationState.IDLE && !book && (
-          <div className="text-center py-24 md:py-28 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-8 duration-700">
+          <div className="text-center py-14 sm:py-20 md:py-28 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-8 duration-700">
             <div className="mb-10">
               <p className="text-xs font-bold uppercase tracking-[0.28em] text-indigo-400 mb-4">A smarter way to read and write</p>
-              <h2 className="text-5xl md:text-6xl font-black mb-6 title-font leading-[1.08] text-zinc-100 text-balance">
+              <h2 className="text-4xl sm:text-5xl md:text-6xl font-black mb-5 sm:mb-6 title-font leading-[1.08] text-zinc-100 text-balance">
                 {creationMode === 'full-book' ? 'Write a book readers want to stay with.' : 'Find the ideas that make a book unforgettable.'}
               </h2>
-              <p className="text-zinc-400 text-lg md:text-xl leading-relaxed max-w-2xl mx-auto">
+              <p className="text-zinc-400 text-base sm:text-lg md:text-xl leading-relaxed max-w-2xl mx-auto">
                 {creationMode === 'full-book'
                   ? 'From the first page to the final thought, shape a complete reading experience with narrative flow, clear teaching, examples, mathematics, and carefully handled references.'
                   : 'Enter a title and explore the book’s central message, most memorable ideas, simple examples, and real-life value—then discover why the full work may be worth reading.'}
@@ -997,10 +1004,12 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
         )}
 
         {(status !== GenerationState.IDLE || book) && (
-          <div className="flex flex-col lg:flex-row gap-12">
+          <div className="flex min-w-0 flex-col lg:flex-row gap-5 sm:gap-8 lg:gap-12">
             {/* Real-time Status Console */}
-            <aside className="no-print lg:w-80 flex-shrink-0">
-              <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 sticky top-28 shadow-2xl backdrop-blur-sm">
+            <div className={`no-print ${isAuthorSidebarOpen ? "fixed inset-0 z-[100] flex lg:static lg:block" : "hidden lg:block"}`}>
+              <button type="button" onClick={() => setIsAuthorSidebarOpen(false)} aria-label="Close author console" className={`absolute inset-0 bg-black/70 lg:hidden ${isAuthorSidebarOpen ? "block" : "hidden"}`} />
+              <aside id="author-console-drawer" className="relative z-10 h-full w-[min(88vw,22rem)] shrink-0 overflow-y-auto lg:h-auto lg:w-80 lg:overflow-visible">
+              <div className="bg-zinc-900 border border-zinc-800 rounded-none lg:rounded-3xl p-5 sm:p-6 lg:p-8 lg:sticky lg:top-28 shadow-2xl backdrop-blur-sm">
                 <div className="flex items-center gap-3 mb-6">
                    <div className="flex space-x-1">
                       <div className="w-1.5 h-1.5 rounded-full bg-red-500"></div>
@@ -1008,6 +1017,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                       <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
                    </div>
                    <h3 className="text-[10px] uppercase font-black tracking-[0.2em] text-zinc-500">Author Console</h3>
+                    <button type="button" onClick={() => setIsAuthorSidebarOpen(false)} aria-label="Close author console" className="ml-auto rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 lg:hidden">Close</button>
                 </div>
 
                 <div className="mb-4 flex items-center gap-2 text-[11px]">
@@ -1100,7 +1110,8 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                   </div>
                 )}
               </div>
-            </aside>
+              </aside>
+            </div>
 
             {/* Book Preview */}
             <div className="flex-1 w-full flex flex-col items-center">
@@ -1134,7 +1145,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <div 
                 ref={bookRef}
                 style={{ maxWidth: readerWidth === 'wide' ? '1040px' : '850px' }}
-                className={`book-container reader-page reader-theme-${readerTheme} shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm ${pagePaddingClass} w-full max-w-none book-font relative transition-all duration-500 min-h-[1000px]`}
+                className={`book-container reader-page reader-theme-${readerTheme} shadow-[0_24px_55px_-20px_rgba(0,0,0,0.4)] md:shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm ${pagePaddingClass} w-full max-w-none book-font relative transition-all duration-500 min-h-[70vh] md:min-h-[1000px] break-words`}
               >
                 {!book && status === GenerationState.GENERATING_TOC && (
                   <div className="flex flex-col items-center justify-center h-[60vh] text-zinc-300">
@@ -1288,7 +1299,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
       </main>
 
       {/* Footer Branding */}
-      <footer className="no-print bg-zinc-900 border-t border-zinc-800 p-16 text-center">
+      <footer className="no-print bg-zinc-900 border-t border-zinc-800 p-8 sm:p-12 md:p-16 text-center">
         <div className="max-w-4xl mx-auto flex flex-col items-center">
           <div className="mb-8 h-12 w-12 overflow-hidden rounded-2xl shadow-lg shadow-indigo-950/30">
             <img src="/aetherscribe.svg" alt="AetherScribe" className="h-full w-full object-cover" />
