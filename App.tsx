@@ -711,7 +711,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
 
   return (
     <div className="min-h-screen flex flex-col relative">
-      {isSettingsOpen && window.aetherDesktop && (
+      {isSettingsOpen && (
         <div className="no-print fixed inset-0 z-[110] flex justify-end bg-black/75 backdrop-blur-sm" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !apiKeyBusy) setIsSettingsOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="api-key-title" className="h-full w-full max-w-lg overflow-y-auto border-l border-zinc-700 bg-zinc-950 p-6 sm:p-8 shadow-2xl">
             <div className="mb-5 flex items-start justify-between gap-4">
