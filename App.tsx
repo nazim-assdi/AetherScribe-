@@ -7,6 +7,7 @@ import ConfigDrawer from './components/ConfigDrawer';
 import { createManuscriptDocx } from './services/docxExport';
 import { createManuscriptPdfBlob } from './services/manuscriptPdf';
 import { normalizeChapterInlineText, parseChapterContent } from './services/chapterContent';
+import { clearSavedGeminiApiKey, getSavedGeminiApiKey, saveGeminiApiKey } from './services/apiKeyStore';
 
 declare global {
   interface Window {
@@ -207,6 +208,8 @@ const App: React.FC = () => {
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [apiKeyBusy, setApiKeyBusy] = useState(false);
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  const [apiKeyMessage, setApiKeyMessage] = useState<string | null>(null);
+  const [apiKeyShow, setApiKeyShow] = useState(false);
   const [isDocxSaving, setIsDocxSaving] = useState(false);
   const [docxSaveMessage, setDocxSaveMessage] = useState<string | null>(null);
   const stopWritingRef = useRef(false);
@@ -234,9 +237,22 @@ const App: React.FC = () => {
   );
 
   useEffect(() => {
-    window.aetherDesktop?.getApiKeyStatus()
-      .then(({ configured }) => setApiKeyConfigured(configured))
-      .catch(() => setApiKeyConfigured(false));
+    let active = true;
+    const loadKeyStatus = async () => {
+      try {
+        if (window.aetherDesktop) {
+          const { configured } = await window.aetherDesktop.getApiKeyStatus();
+          if (active) setApiKeyConfigured(configured);
+        } else {
+          const key = await getSavedGeminiApiKey();
+          if (active) setApiKeyConfigured(Boolean(key));
+        }
+      } catch {
+        if (active) setApiKeyConfigured(false);
+      }
+    };
+    void loadKeyStatus();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -343,14 +359,25 @@ const App: React.FC = () => {
   };
 
   const saveDesktopApiKey = async () => {
-    if (!window.aetherDesktop) return;
+    const apiKey = apiKeyDraft.trim();
+    if (apiKey.length < 20) {
+      setApiKeyError('Enter a valid Gemini API key.');
+      return;
+    }
     setApiKeyBusy(true);
     setApiKeyError(null);
+    setApiKeyMessage(null);
     try {
-      const result = await window.aetherDesktop.saveApiKey(apiKeyDraft);
-      setApiKeyConfigured(result.configured);
+      if (window.aetherDesktop) {
+        const result = await window.aetherDesktop.saveApiKey(apiKey);
+        setApiKeyConfigured(result.configured);
+      } else {
+        await saveGeminiApiKey(apiKey);
+        setApiKeyConfigured(true);
+      }
       setApiKeyDraft('');
-      setIsSettingsOpen(false);
+      setApiKeyShow(false);
+      setApiKeyMessage('Gemini API key saved securely on this device.');
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : 'Unable to save the API key securely.');
     } finally {
@@ -359,16 +386,49 @@ const App: React.FC = () => {
   };
 
   const clearDesktopApiKey = async () => {
-    if (!window.aetherDesktop) return;
     setApiKeyBusy(true);
     setApiKeyError(null);
+    setApiKeyMessage(null);
     try {
-      await window.aetherDesktop.clearApiKey();
+      if (window.aetherDesktop) {
+        await window.aetherDesktop.clearApiKey();
+      } else {
+        await clearSavedGeminiApiKey();
+      }
       setApiKeyConfigured(false);
       setApiKeyDraft('');
-      setIsSettingsOpen(false);
+      setApiKeyShow(false);
+      setApiKeyMessage('Saved Gemini API key removed from this device.');
     } catch (error) {
       setApiKeyError(error instanceof Error ? error.message : 'Unable to remove the saved API key.');
+    } finally {
+      setApiKeyBusy(false);
+    }
+  };
+
+  const testApiKeyConnection = async () => {
+    setApiKeyBusy(true);
+    setApiKeyError(null);
+    setApiKeyMessage(null);
+    try {
+      const apiKey = apiKeyDraft.trim() || await getSavedGeminiApiKey().catch(() => null);
+      if (!apiKey && !window.aetherDesktop && !apiKeyConfigured) {
+        throw new Error('Add your Gemini API key first, then test the connection.');
+      }
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['X-Gemini-API-Key'] = apiKey;
+      const response = await fetch('/api/provider/test', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({}),
+      });
+      const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string; error?: string };
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'Gemini could not verify this API key. Check the key and try again.');
+      }
+      setApiKeyMessage(result.message || 'Gemini API connection successful.');
+    } catch (error) {
+      setApiKeyError(error instanceof Error ? error.message : 'Gemini API connection test failed.');
     } finally {
       setApiKeyBusy(false);
     }
@@ -732,25 +792,27 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               </div>
               <p className="mt-3 text-[11px] text-zinc-500">Automatic recovery remains enabled on this device. Use Save Project for a separate backup file.</p>
             </section>
-            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-              <h3 className="mb-3 text-sm font-bold text-zinc-100">AI provider</h3>
-              <p className="mb-4 text-xs leading-relaxed text-zinc-400">Gemini API key</p>
-            <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs text-zinc-400">
-              {window.aetherDesktop
-                ? (apiKeyConfigured ? 'A Gemini API key is saved securely on this device.' : 'No API key is saved yet. Add one to enable book generation.')
-                : 'Browser version: API credentials are managed by the server administrator. Use the Windows desktop app to store a personal key securely.'}
-            </div>
-            {window.aetherDesktop ? <>
-            <label htmlFor="gemini-api-key" className="mb-2 block text-xs font-semibold text-zinc-300">New Gemini API key</label>
-            <input id="gemini-api-key" type="password" autoComplete="off" value={apiKeyDraft} onChange={(event) => setApiKeyDraft(event.target.value)} placeholder="Paste your Gemini API key" className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-zinc-100 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
-            {apiKeyError && <p role="alert" className="mt-3 text-xs text-red-400">{apiKeyError}</p>}
-            <p className="mt-3 text-xs text-zinc-500">Create or manage your key in <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-indigo-400 underline underline-offset-2">Google AI Studio</a>.</p>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              {apiKeyConfigured && <button type="button" onClick={clearDesktopApiKey} disabled={apiKeyBusy} className="mr-auto rounded-xl border border-red-500/30 px-4 py-2.5 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50">Remove key</button>}
-              <button type="button" onClick={() => setIsSettingsOpen(false)} disabled={apiKeyBusy} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300 hover:bg-zinc-800 disabled:opacity-50">Cancel</button>
-              <button type="button" onClick={saveDesktopApiKey} disabled={apiKeyBusy || apiKeyDraft.trim().length < 20} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{apiKeyBusy ? 'Saving…' : 'Save securely'}</button>
-            </div>
-            </> : <p className="mt-4 text-xs leading-relaxed text-zinc-500">Personal Gemini key entry is available in the Windows desktop build. This browser session does not store API keys in local storage.</p>}
+            <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 sm:p-5">
+              <h3 className="mb-2 text-sm font-bold text-zinc-100">AI provider</h3>
+              <p className="mb-4 text-xs leading-relaxed text-zinc-400">Connect your own Google Gemini API key.</p>
+              <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs leading-relaxed text-zinc-400">
+                {apiKeyConfigured
+                  ? (window.aetherDesktop ? 'Your Gemini API key is protected with Windows secure storage.' : 'Your Gemini API key is encrypted and saved on this device.')
+                  : 'No personal API key is saved on this device. Add your key below to use your own Gemini quota.'}
+              </div>
+              <label htmlFor="gemini-api-key" className="mb-2 block text-xs font-semibold text-zinc-300">Gemini API key</label>
+              <div className="flex gap-2">
+                <input id="gemini-api-key" type={apiKeyShow ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={apiKeyDraft} onChange={(event) => { setApiKeyDraft(event.target.value); setApiKeyError(null); setApiKeyMessage(null); }} placeholder="Paste your Gemini API key" className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 sm:px-4 py-3 text-sm text-zinc-100 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
+                <button type="button" onClick={() => setApiKeyShow(value => !value)} className="shrink-0 rounded-xl border border-zinc-700 px-3 text-xs font-semibold text-zinc-300 hover:bg-zinc-800" aria-label={apiKeyShow ? 'Hide API key' : 'Show API key'}>{apiKeyShow ? 'Hide' : 'Show'}</button>
+              </div>
+              {apiKeyError && <p role="alert" className="mt-3 text-xs leading-relaxed text-red-400">{apiKeyError}</p>}
+              {apiKeyMessage && <p role="status" className="mt-3 text-xs leading-relaxed text-emerald-400">{apiKeyMessage}</p>}
+              <p className="mt-3 text-xs leading-relaxed text-zinc-500">Create a key in <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-indigo-400 underline underline-offset-2">Google AI Studio</a>. Your key is sent over HTTPS with AI requests and is not stored in the shared server settings.</p>
+              <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" onClick={testApiKeyConnection} disabled={apiKeyBusy} className="rounded-xl border border-indigo-500/40 px-4 py-2.5 text-sm font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-50">{apiKeyBusy ? 'Checking…' : 'Test connection'}</button>
+                <button type="button" onClick={saveDesktopApiKey} disabled={apiKeyBusy || apiKeyDraft.trim().length < 20} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">{apiKeyBusy ? 'Saving…' : 'Save API key'}</button>
+                {apiKeyConfigured && <button type="button" onClick={clearDesktopApiKey} disabled={apiKeyBusy} className="sm:col-span-2 rounded-xl border border-red-500/30 px-4 py-2.5 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50">Remove saved API key</button>}
+              </div>
             </section>
           </section>
         </div>
