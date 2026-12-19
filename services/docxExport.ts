@@ -3,7 +3,6 @@ import {
   BorderStyle,
   Document,
   HeadingLevel,
-  ImageRun,
   Packer,
   Paragraph,
   ShadingType,
@@ -11,8 +10,6 @@ import {
 } from "docx";
 import type { Book, Chapter } from "../types";
 import { normalizeChapterInlineText, parseChapterContent } from "./chapterContent";
-import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 function safeFileBaseName(value: string): string {
   return value
@@ -23,21 +20,31 @@ function safeFileBaseName(value: string): string {
     .slice(0, 100) || "AetherScribe_Manuscript";
 }
 
-function inlineRuns(value: string): TextRun[] {
+function inlineRuns(
+  value: string,
+  style: { bold?: boolean; italics?: boolean; color?: string; size?: number } = {},
+): TextRun[] {
   const normalized = normalizeChapterInlineText(value);
-  const tokens = normalized.split(/(\\*\\*[^*]+\\*\\*|__[^_]+__|\\*[^*\\n]+\\*)/g).filter(Boolean);
+  const tokens = normalized
+    .split(/(\*\*[^*]+?\*\*|__[^_]+__|\*[^*\n]+?\*)/g)
+    .filter(Boolean);
+
   return tokens.map((token) => {
-    if ((token.startsWith("**") && token.endsWith("**")) ||
-        (token.startsWith("__") && token.endsWith("__"))) {
-      return new TextRun({ text: token.slice(2, -2), bold: true });
-    }
-    if (token.startsWith("*") && token.endsWith("*")) {
-      return new TextRun({ text: token.slice(1, -1), italics: true });
-    }
-    return new TextRun({ text: token });
+    const isBold = (token.startsWith("**") && token.endsWith("**")) ||
+      (token.startsWith("__") && token.endsWith("__"));
+    const isItalic = !isBold && token.startsWith("*") && token.endsWith("*");
+    const text = isBold || isItalic ? token.slice(isBold ? 2 : 1, isBold ? -2 : -1) : token;
+
+    return new TextRun({
+      text,
+      font: "Cambria",
+      size: 24,
+      ...style,
+      bold: style.bold ?? isBold,
+      italics: style.italics ?? isItalic,
+    });
   });
 }
-
 function chapterParagraphs(chapter: Chapter): Paragraph[] {
   const paragraphs: Paragraph[] = [];
 
@@ -50,8 +57,12 @@ function chapterParagraphs(chapter: Chapter): Paragraph[] {
           : HeadingLevel.HEADING_4;
       paragraphs.push(new Paragraph({
         children: [
-          new TextRun({ text: "✦", bold: true, color: "5B5BD6", size: 28 }),
-          new TextRun({ text: "  " + block.text, bold: true, color: "25253A", size: block.level <= 2 ? 30 : 26 }),
+          new TextRun({ text: "✦", font: "Aptos Display", bold: true, color: "5B5BD6", size: 28 }),
+          ...inlineRuns("  " + block.text, {
+            bold: true,
+            color: "25253A",
+            size: block.level <= 2 ? 30 : 26,
+          }),
         ],
         heading: headingLevel,
         border: {
@@ -65,8 +76,8 @@ function chapterParagraphs(chapter: Chapter): Paragraph[] {
     if (block.type === "equation") {
       paragraphs.push(new Paragraph({
         children: [
-          new TextRun({ text: "ƒx", bold: true, color: "5B5BD6", size: 22 }),
-          new TextRun({ text: "   " + block.text, bold: true, color: "27272A", size: 25 }),
+          new TextRun({ text: "ƒx", font: "Cambria Math", bold: true, color: "5B5BD6", size: 22 }),
+          new TextRun({ text: "   " + block.text, font: "Cambria Math", bold: true, color: "27272A", size: 25 }),
         ],
         alignment: AlignmentType.CENTER,
         shading: { type: ShadingType.CLEAR, fill: "F3F4FA", color: "auto" },
@@ -149,7 +160,7 @@ export function buildManuscriptDocument(book: Book, isBookInsights = false): Doc
 
   if (book.subtitle) {
     children.push(new Paragraph({
-      children: [new TextRun({ text: book.subtitle, italics: true, size: 28, color: "555555" })],
+      children: [new TextRun({ text: book.subtitle, font: "Cambria", italics: true, size: 28, color: "555555" })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 360 },
     }));
@@ -157,7 +168,7 @@ export function buildManuscriptDocument(book: Book, isBookInsights = false): Doc
 
   children.push(
     new Paragraph({
-      children: [new TextRun({ text: `By ${book.author || "Unknown Author"}`, bold: true, size: 26 })],
+      children: [new TextRun({ text: `By ${book.author || "Unknown Author"}`, font: "Cambria", bold: true, size: 26 })],
       alignment: AlignmentType.CENTER,
       spacing: { after: 160 },
     }),
@@ -237,112 +248,11 @@ export function buildManuscriptDocument(book: Book, isBookInsights = false): Doc
   });
 }
 
-/**
- * Creates a page-faithful Word file by placing each rendered PDF page as a
- * full-page image. The visible pages therefore match the source PDF instead
- * of being reflowed by Word's independent layout engine.
- */
-export async function createManuscriptDocxFromPdf(
-  pdfBytes: Uint8Array,
-  book: Book
-): Promise<{ blob: Blob; fileName: string }> {
-  if (!(pdfBytes instanceof Uint8Array) || pdfBytes.length < 100) {
-    throw new Error("The source PDF is empty or invalid.");
-  }
-
-  GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-  const loadingTask = getDocument({
-    data: new Uint8Array(pdfBytes),
-    useSystemFonts: true,
-  });
-  const pdf = await loadingTask.promise;
-
-  try {
-    if (pdf.numPages < 1 || pdf.numPages > 500) {
-      throw new Error("The PDF page count is outside the supported Word export range.");
-    }
-
-    const pageParagraphs: Paragraph[] = [];
-    const imageWidth = 793.7; // A4 width in CSS pixels at 96 DPI.
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-      const page = await pdf.getPage(pageNumber);
-      const viewport = page.getViewport({ scale: 2 });
-      const canvas = window.document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-
-      const context = canvas.getContext("2d", { alpha: false });
-      if (!context) {
-        throw new Error("The page renderer could not allocate a canvas.");
-      }
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-
-      await page.render({
-        canvas,
-        viewport,
-        background: "#ffffff",
-      }).promise;
-
-      const imageBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error("A Word page image could not be created."));
-        }, "image/png");
-      });
-      const imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
-      const imageHeight = imageWidth * (viewport.height / viewport.width);
-
-      pageParagraphs.push(new Paragraph({
-        children: [
-          new ImageRun({
-            type: "png",
-            data: imageBytes,
-            transformation: { width: imageWidth, height: imageHeight },
-          }),
-        ],
-        pageBreakBefore: pageNumber > 1,
-        alignment: AlignmentType.CENTER,
-        indent: { left: 0, right: 0 },
-        spacing: { before: 0, after: 0, line: 240 },
-      }));
-
-      page.cleanup();
-      canvas.width = 0;
-      canvas.height = 0;
-    }
-
-    const wordDocument = new Document({
-      creator: "AetherScribe",
-      title: book.title || "AetherScribe Manuscript",
-      subject: "Page-identical Word copy of the AetherScribe PDF export",
-      description: "Each Word page is rendered from the matching AetherScribe PDF page.",
-      sections: [{
-        properties: {
-          page: {
-            size: { width: 11906, height: 16838 },
-            margin: { top: 0, right: 0, bottom: 0, left: 0 },
-          },
-        },
-        children: pageParagraphs,
-      }],
-    });
-
-    const blob = await Packer.toBlob(wordDocument);
-    return {
-      blob,
-      fileName: `${safeFileBaseName(book.title)}_Manuscript_Exact_Layout.docx`,
-    };
-  } finally {
-    await loadingTask.destroy();
-  }
-}
-
 export async function createManuscriptDocx(book: Book, isBookInsights = false): Promise<{ blob: Blob; fileName: string }> {
   const document = buildManuscriptDocument(book, isBookInsights);
   const blob = await Packer.toBlob(document);
   return {
     blob,
-    fileName: `${safeFileBaseName(book.title)}_Manuscript.docx`,
+    fileName: `${safeFileBaseName(book.title)}_Editable_Manuscript.docx`,
   };
 }
