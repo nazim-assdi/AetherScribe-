@@ -32,12 +32,8 @@ type ProgressCallback = (partialText: string) => void;
 
 async function buildApiHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  try {
-    const apiKey = await getSavedGeminiApiKey();
-    if (apiKey) headers["X-Gemini-API-Key"] = apiKey;
-  } catch {
-    // A missing local key is handled by the server with a clear 401 response.
-  }
+  const apiKey = await getSavedGeminiApiKey();
+  if (apiKey) headers["X-Gemini-API-Key"] = apiKey;
   return headers;
 }
 
