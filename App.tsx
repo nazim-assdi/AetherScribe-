@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
 import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
@@ -216,8 +216,22 @@ const App: React.FC = () => {
   const pagePaddingClass = PAGE_PADDING_CLASSES[displayConfig.pageMargin ?? 'standard'];
   const canContinueBook = Boolean(book && creationMode === 'full-book' &&
     book.chapters.length < book.tableOfContents.length);
-  const manuscriptWordCount = book?.chapters.reduce((total, chapter) =>
-    total + (chapter.content.match(/\\S+/g)?.length ?? 0), 0) ?? 0;
+  const renderedChapterContent = useMemo(() => {
+    const rendered = new Map<string, React.ReactNode[]>();
+    for (const chapter of book?.chapters ?? []) {
+      rendered.set(chapter.id, renderChapterContent(chapter.content));
+    }
+    return rendered;
+  }, [book?.chapters]);
+  const renderedLiveChapterContent = useMemo(
+    () => liveChapterContent ? renderChapterContent(liveChapterContent) : [],
+    [liveChapterContent],
+  );
+  const manuscriptWordCount = useMemo(
+    () => book?.chapters.reduce((total, chapter) =>
+      total + (chapter.content.match(/\\S+/g)?.length ?? 0), 0) ?? 0,
+    [book?.chapters],
+  );
 
   useEffect(() => {
     window.aetherDesktop?.getApiKeyStatus()
@@ -226,24 +240,30 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    // A null book can be a transient generation state. Never erase the previous recovery
-    // snapshot here; reset() explicitly clears it after the user chooses to start over.
+    // Debounce the synchronous localStorage snapshot so chapter completion never blocks
+    // the live-writing UI while the full manuscript JSON is being serialized.
+    // A null book can be a transient generation state; reset() clears old data explicitly.
     if (!book) return;
     if (creationMode === 'book-insights' && book.chapters.length === 0) return;
-    try {
-      const workspace: SavedWorkspace = {
-        version: 1,
-        topic,
-        creationMode,
-        book,
-        language,
-        bookConfig: book.config ?? bookConfig,
-      };
-      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
-      setSaveState('saved');
-    } catch {
-      setSaveState('error');
-    }
+
+    const timeout = window.setTimeout(() => {
+      try {
+        const workspace: SavedWorkspace = {
+          version: 1,
+          topic,
+          creationMode,
+          book,
+          language,
+          bookConfig: book.config ?? bookConfig,
+        };
+        localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+        setSaveState('saved');
+      } catch {
+        setSaveState('error');
+      }
+    }, 250);
+
+    return () => window.clearTimeout(timeout);
   }, [book, topic, creationMode, language, bookConfig]);
 
   const saveProjectFile = () => {
@@ -1139,7 +1159,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                           </div>
                         ) : (
                           <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
-                            {renderChapterContent(chapter.content)}
+                            {renderedChapterContent.get(chapter.id) ?? []}
                           </div>
                         )}
                         
@@ -1164,7 +1184,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                         </div>
                         <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
                           {liveChapterContent
-                            ? renderChapterContent(liveChapterContent)
+                            ? renderedLiveChapterContent
                             : <p className="text-zinc-400 italic">Preparing the first lines...</p>}
                           <span className="no-print inline-block ml-1 text-indigo-500 animate-pulse">▍</span>
                         </div>
