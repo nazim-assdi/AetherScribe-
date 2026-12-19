@@ -107,8 +107,8 @@ class StreamingJsonStringFieldReader {
             this.unicodeBuffer = "";
           } else {
             const escapes: Record<string, string> = {
-              '"': '"', "\\\\": "\\\\", "/": "/",
-              b: "\\b", f: "\\f", n: "\\n", r: "\\r", t: "\\t",
+              '"': '"', "\\": "\\", "/": "/",
+              b: "\b", f: "\f", n: "\n", r: "\r", t: "\t",
             };
             this.value += escapes[character] ?? character;
             changed = true;
@@ -116,7 +116,7 @@ class StreamingJsonStringFieldReader {
           continue;
         }
 
-        if (character === "\\\\") {
+        if (character === "\\") {
           this.valueEscaped = true;
         } else if (character === '"') {
           this.inValue = false;
@@ -128,7 +128,7 @@ class StreamingJsonStringFieldReader {
       }
 
       if (this.awaitingValueQuote) {
-        if (/\\s/.test(character)) continue;
+        if (/\s/.test(character)) continue;
         this.awaitingValueQuote = false;
         if (character === '"') {
           this.inValue = true;
@@ -137,7 +137,7 @@ class StreamingJsonStringFieldReader {
       }
 
       if (this.awaitingColon) {
-        if (/\\s/.test(character)) continue;
+        if (/\s/.test(character)) continue;
         this.awaitingColon = false;
         if (character === ":") {
           this.awaitingValueQuote = true;
@@ -149,7 +149,7 @@ class StreamingJsonStringFieldReader {
         if (this.keyEscaped) {
           this.key += character;
           this.keyEscaped = false;
-        } else if (character === "\\\\") {
+        } else if (character === "\\") {
           this.keyEscaped = true;
         } else if (character === '"') {
           this.inKey = false;
