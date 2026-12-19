@@ -412,7 +412,7 @@ const App: React.FC = () => {
     setApiKeyError(null);
     setApiKeyMessage(null);
     try {
-      const apiKey = apiKeyDraft.trim() || await getSavedGeminiApiKey().catch(() => null);
+      const apiKey = apiKeyDraft.trim() || await getSavedGeminiApiKey();
       if (!apiKey && !window.aetherDesktop && !apiKeyConfigured) {
         throw new Error('Add your Gemini API key first, then test the connection.');
       }
