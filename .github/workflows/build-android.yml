@@ -1,0 +1,77 @@
+name: Build AetherScribe Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "App.tsx"
+      - "components/**"
+      - "services/**"
+      - "types.ts"
+      - "index.html"
+      - "index.tsx"
+      - "public/**"
+      - "package.json"
+      - "capacitor.config.ts"
+      - "scripts/generate-android-icons.mjs"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Generate native Android project
+        run: npx cap add android
+
+      - name: Apply AetherScribe app icons
+        run: npm run build:android-icons
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build installable APK
+        run: |
+          chmod +x android/gradlew
+          android/gradlew -p android assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherScribe-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
