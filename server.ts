@@ -15,12 +15,13 @@ const __dirname = path.dirname(__filename);
 
 const MODEL_NAME = "gemini-3.8-flash";
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+function getGeminiClient(requestApiKey?: string): GoogleGenAI {
+  const suppliedKey = requestApiKey?.trim();
+  const apiKey = suppliedKey || process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === "PLACEHOLDER_API_KEY") {
     throw new HttpError(
-      500,
-      "GEMINI_API_KEY is not configured. Please set it in Settings > Secrets."
+      401,
+      "Gemini API key is missing. Open Settings and add your Gemini API key."
     );
   }
 
@@ -249,6 +250,31 @@ function parseModelJson<T>(raw: string): T {
 const app = express();
 app.use(express.json({ limit: "2mb" }));
 
+function getRequestApiKey(req: Request): string | undefined {
+  const key = req.get("x-gemini-api-key")?.trim();
+  if (!key) return undefined;
+  if (key.length < 20 || key.length > 256) {
+    throw new HttpError(400, "Gemini API key format is invalid. Check the key in Settings.");
+  }
+  return key;
+}
+
+app.post("/api/provider/test", async (req: Request, res: Response) => {
+  try {
+    const ai = getGeminiClient(getRequestApiKey(req));
+    await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: "Reply with exactly OK.",
+      config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }, maxOutputTokens: 4 },
+    });
+    res.json({ ok: true, model: MODEL_NAME, message: "Gemini API connection successful." });
+  } catch (error) {
+    const status = extractErrorStatus(error);
+    const message = extractErrorMessage(error);
+    res.status(status).json({ ok: false, error: message });
+  }
+});
+
 const ALLOWED_TONES = new Set([
   "Literary",
   "Formal",
@@ -428,7 +454,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     const mathMode = normalizeMathMode(req.body?.mathMode);
     const learningMode = normalizeLearningMode(req.body?.learningMode);
     const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(getRequestApiKey(req));
 
     const response = await withModelFallback((model) =>
       ai.models.generateContent({
@@ -693,7 +719,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   
   Provide JSON with 'content' (the chapter text) and 'summary' (brief internal context for the next chapter).`;
 
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(getRequestApiKey(req));
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -803,7 +829,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
     const learningMode = normalizeLearningMode(req.body?.learningMode);
     const referenceStyle = normalizeReferenceStyle(req.body?.referenceStyle);
     const customNote = normalizeCustomNote(req.body?.customNote);
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(getRequestApiKey(req));
 
     const prompt =
       "Act as an outstanding book analyst, teacher, and literary editor.\n" +
