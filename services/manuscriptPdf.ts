@@ -1,8 +1,4 @@
-/**
- * Single canonical HTML-to-PDF renderer shared by PDF and exact-layout DOCX.
- * DOCX pages are rasterized from this PDF so Word's font and pagination engines
- * cannot reflow or otherwise change the exported manuscript.
- */
+/** Single HTML-to-PDF renderer for the downloadable manuscript PDF. */
 export async function createManuscriptPdfBlob(source: HTMLElement): Promise<Blob> {
   if (!source) throw new Error("The manuscript preview is not available.");
   if (document.fonts?.ready) await document.fonts.ready;
