@@ -65,52 +65,111 @@ async function parseErrorResponse(response: Response): Promise<string> {
   return providerMessage || `Request failed (HTTP ${response.status}). Please check your input and try again.`;
 }
 
-/** Safely reads a partially streamed JSON string field without waiting for the full JSON document. */
-function extractPartialJsonString(raw: string, field: string): string | null {
-  const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`"${escapedField}"\s*:\s*"`).exec(raw);
-  if (!match) return null;
+class StreamingJsonStringFieldReader {
+  private inKey = false;
+  private key = "";
+  private keyEscaped = false;
+  private awaitingColon = false;
+  private awaitingValueQuote = false;
+  private inValue = false;
+  private valueEscaped = false;
+  private unicodeRemaining = 0;
+  private unicodeBuffer = "";
+  private value = "";
 
-  let output = "";
-  let index = match.index + match[0].length;
-  while (index < raw.length) {
-    const char = raw[index];
-    if (char === '"') return output;
-    if (char !== "\\") {
-      output += char;
-      index += 1;
-      continue;
+  constructor(private readonly field: string) {}
+
+  push(chunk: string): string | null {
+    let changed = false;
+    for (let index = 0; index < chunk.length; index += 1) {
+      const character = chunk[index];
+
+      if (this.inValue) {
+        if (this.unicodeRemaining > 0) {
+          this.unicodeBuffer += character;
+          this.unicodeRemaining -= 1;
+          if (this.unicodeRemaining === 0) {
+            if (/^[0-9a-fA-F]{4}$/.test(this.unicodeBuffer)) {
+              this.value += String.fromCharCode(parseInt(this.unicodeBuffer, 16));
+            } else {
+              this.value += "\\u" + this.unicodeBuffer;
+            }
+            this.unicodeBuffer = "";
+            changed = true;
+          }
+          continue;
+        }
+
+        if (this.valueEscaped) {
+          this.valueEscaped = false;
+          if (character === "u") {
+            this.unicodeRemaining = 4;
+            this.unicodeBuffer = "";
+          } else {
+            const escapes: Record<string, string> = {
+              '"': '"', "\\\\": "\\\\", "/": "/",
+              b: "\\b", f: "\\f", n: "\\n", r: "\\r", t: "\\t",
+            };
+            this.value += escapes[character] ?? character;
+            changed = true;
+          }
+          continue;
+        }
+
+        if (character === "\\\\") {
+          this.valueEscaped = true;
+        } else if (character === '"') {
+          this.inValue = false;
+        } else {
+          this.value += character;
+          changed = true;
+        }
+        continue;
+      }
+
+      if (this.awaitingValueQuote) {
+        if (/\\s/.test(character)) continue;
+        this.awaitingValueQuote = false;
+        if (character === '"') {
+          this.inValue = true;
+          continue;
+        }
+      }
+
+      if (this.awaitingColon) {
+        if (/\\s/.test(character)) continue;
+        this.awaitingColon = false;
+        if (character === ":") {
+          this.awaitingValueQuote = true;
+          continue;
+        }
+      }
+
+      if (this.inKey) {
+        if (this.keyEscaped) {
+          this.key += character;
+          this.keyEscaped = false;
+        } else if (character === "\\\\") {
+          this.keyEscaped = true;
+        } else if (character === '"') {
+          this.inKey = false;
+          this.awaitingColon = this.key === this.field;
+        } else {
+          this.key += character;
+        }
+        continue;
+      }
+
+      if (character === '"') {
+        this.inKey = true;
+        this.key = "";
+        this.keyEscaped = false;
+      }
     }
 
-    const next = raw[index + 1];
-    if (next === undefined) break;
-    const simpleEscapes: Record<string, string> = {
-      '"': '"',
-      "\\": "\\",
-      "/": "/",
-      b: "\b",
-      f: "\f",
-      n: "\n",
-      r: "\r",
-      t: "\t",
-    };
-    if (Object.prototype.hasOwnProperty.call(simpleEscapes, next)) {
-      output += simpleEscapes[next];
-      index += 2;
-      continue;
-    }
-    if (next === "u") {
-      const hex = raw.slice(index + 2, index + 6);
-      if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
-      output += String.fromCharCode(parseInt(hex, 16));
-      index += 6;
-      continue;
-    }
-    break;
+    return changed ? this.value : null;
   }
-  return output;
 }
-
 async function readStreamingJson<T>(
   response: Response,
   onProgress?: ProgressCallback
@@ -123,8 +182,10 @@ async function readStreamingJson<T>(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let streamedJson = "";
+  let contentReader = new StreamingJsonStringFieldReader("content");
   let finalResult: T | null = null;
+  let lastProgressAt = 0;
+  let hasPublishedProgress = false;
 
   const consumeEvent = (rawEvent: string) => {
     for (const line of rawEvent.split("\n")) {
@@ -143,14 +204,25 @@ async function readStreamingJson<T>(
         throw new Error(payload.error || "Generation failed.");
       }
       if (payload.type === "reset") {
-        streamedJson = "";
+        contentReader = new StreamingJsonStringFieldReader("content");
+        lastProgressAt = 0;
+        hasPublishedProgress = false;
         onProgress?.("");
       } else if (payload.type === "delta") {
-        streamedJson += payload.text;
-        const partialContent = extractPartialJsonString(streamedJson, "content");
-        if (partialContent !== null) onProgress?.(partialContent);
+        const partialContent = contentReader.push(payload.text);
+        if (partialContent !== null) {
+          const now = Date.now();
+          // Limit React updates while keeping the live writing preview responsive.
+          if (!hasPublishedProgress || now - lastProgressAt >= 160) {
+            onProgress?.(partialContent);
+            lastProgressAt = now;
+            hasPublishedProgress = true;
+          }
+        }
       } else if (payload.type === "result") {
         finalResult = payload.data;
+        const resultContent = (payload.data as { content?: unknown } | null)?.content;
+        if (typeof resultContent === "string") onProgress?.(resultContent);
       }
     }
   };
@@ -164,6 +236,7 @@ async function readStreamingJson<T>(
     for (const event of events) consumeEvent(event);
   }
 
+  buffer += decoder.decode();
   if (buffer.trim()) consumeEvent(buffer);
   if (!finalResult) {
     throw new Error("The live stream ended before a complete result arrived.");
