@@ -4,7 +4,7 @@ import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, C
 import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
-import { createManuscriptDocxFromPdf } from './services/docxExport';
+import { createManuscriptDocx } from './services/docxExport';
 import { createManuscriptPdfBlob } from './services/manuscriptPdf';
 import { normalizeChapterInlineText, parseChapterContent } from './services/chapterContent';
 
@@ -615,14 +615,12 @@ const App: React.FC = () => {
   };
 
   const saveAsDocx = async () => {
-    if (!book || !bookRef.current || isDocxSaving) return;
+    if (!book || isDocxSaving) return;
     setIsDocxSaving(true);
     setDocxSaveMessage(null);
     try {
-      // The Word file is built from the exact same PDF, page-by-page.
-      const pdfBlob = await createManuscriptPdfBlob(bookRef.current);
-      const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
-      const { blob, fileName } = await createManuscriptDocxFromPdf(pdfBytes, book);
+      // Build a native Word document from manuscript text, not PDF page images.
+      const { blob, fileName } = await createManuscriptDocx(book, creationMode === 'book-insights');
 
       if (window.aetherDesktop?.saveDocx) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -635,7 +633,7 @@ const App: React.FC = () => {
           throw new Error('The Word document was not saved. Choose a location and try again.');
         }
         const savedName = result.filePath?.split(/[\\/]/).pop() ?? fileName;
-        setDocxSaveMessage(`Saved exact-layout Word copy: ${savedName}`);
+        setDocxSaveMessage(`Saved editable Word document: ${savedName}`);
       } else {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -645,11 +643,11 @@ const App: React.FC = () => {
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setDocxSaveMessage('Exact-layout Word document downloaded.');
+        setDocxSaveMessage('Editable Word document download started.');
       }
     } catch (error) {
-      console.error('Exact-layout DOCX export failed:', error);
-      setDocxSaveMessage(error instanceof Error ? error.message : 'Unable to create the exact-layout Word document.');
+      console.error('Editable DOCX export failed:', error);
+      setDocxSaveMessage(error instanceof Error ? error.message : 'Unable to create the editable Word document.');
     } finally {
       setIsDocxSaving(false);
     }
@@ -768,8 +766,8 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               <Button onClick={copyToClipboard} variant="secondary" title="Copy the complete manuscript">
                 {isCopied ? 'Copied' : 'Copy'}
               </Button>
-              <Button onClick={saveAsDocx} variant="primary" title="Save a Word document with pages matching the PDF exactly. Pages are images, not editable text." isLoading={isDocxSaving}>
-                {isDocxSaving ? 'Matching PDF pages…' : 'Save DOCX (Exact PDF)'}
+              <Button onClick={saveAsDocx} variant="primary" title="Save an editable Word document. Text, headings, lists and equations remain editable." isLoading={isDocxSaving}>
+                {isDocxSaving ? 'Creating editable DOCX…' : 'Save Editable DOCX'}
               </Button>
               {docxSaveMessage && <span className="max-w-[220px] text-[11px] text-zinc-400" role="status">{docxSaveMessage}</span>}
               <Button onClick={handleDownloadPdf} variant="primary" className="px-6" isLoading={isPdfSaving} disabled={!book?.chapters.length}>
