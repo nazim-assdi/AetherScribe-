@@ -35,8 +35,15 @@ async function main() {
 
   const adaptiveDirectory = path.join(resourcesPath, "mipmap-anydpi-v26");
   const valuesDirectory = path.join(resourcesPath, "values");
+  const foregroundDirectory = path.join(resourcesPath, "drawable-nodpi");
   await ensureDir(adaptiveDirectory);
   await ensureDir(valuesDirectory);
+  await ensureDir(foregroundDirectory);
+
+  await sharp(svg, { density: 384 })
+    .resize(432, 432, { fit: "contain" })
+    .png()
+    .toFile(path.join(foregroundDirectory, "ic_launcher_foreground.png"));
 
   await fs.writeFile(
     path.join(valuesDirectory, "ic_launcher_background.xml"),
@@ -50,7 +57,7 @@ async function main() {
   const adaptiveIcon = (name) => `<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>
 `;
 
