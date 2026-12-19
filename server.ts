@@ -29,12 +29,13 @@ function getGeminiClient(): GoogleGenAI {
     httpOptions: {
       timeout: 180_000,
       retryOptions: {
-        // Google SDK retries transient 408/429/5xx/529 capacity responses.
-        attempts: 5,
-        initialDelay: 1,
-        maxDelay: 15,
+        // Retry briefly, then let the configured fallback models take over.
+        // This avoids long SDK backoff delays when one model is overloaded.
+        attempts: 2,
+        initialDelay: 0.5,
+        maxDelay: 4,
         expBase: 2,
-        jitter: 1,
+        jitter: 0.25,
         httpStatusCodes: [408, 429, 500, 502, 503, 504, 529],
       },
     },
@@ -741,7 +742,6 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           if (chunkText) {
             modelText += chunkText;
             res.write(`data: ${JSON.stringify({ type: "delta", text: chunkText })}\n\n`);
-            res.write(`data: ${JSON.stringify({ type: "progress", length: modelText.length })}\n\n`);
           }
         }
         if (!clientDisconnected && !modelText.trim()) {
@@ -882,7 +882,6 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
           if (chunkText) {
             modelText += chunkText;
             res.write("data: " + JSON.stringify({ type: "delta", text: chunkText }) + "\n\n");
-            res.write("data: " + JSON.stringify({ type: "progress", length: modelText.length }) + "\n\n");
           }
         }
         if (!clientDisconnected && !modelText.trim()) {
