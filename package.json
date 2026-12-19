@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --packages=external --target=node24 --outfile=server.mjs",
     "build:desktop": "npm run build && npm run build:server && npm run build:icon && electron-builder --win nsis --x64 --publish never",
-    "build:icon": "node scripts/generate-windows-icon.mjs"
+    "build:icon": "node scripts/generate-windows-icon.mjs",
+    "build:android-icons": "node scripts/generate-android-icons.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -22,7 +23,9 @@
     "react-dom": "^19.2.4",
     "tsx": "^4.23.15",
     "docx": "^9.16.2",
-    "html2pdf.js": "^0.14.0"
+    "html2pdf.js": "^0.14.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/android": "^9.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
@@ -32,7 +35,8 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.1",
     "esbuild": "^0.28.2",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "@capacitor/cli": "^9.2.0"
   },
   "main": "electron/main.cjs",
   "build": {
