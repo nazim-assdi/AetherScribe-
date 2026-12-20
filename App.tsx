@@ -57,7 +57,7 @@ const PRINT_MARGIN_CM: Record<BookConfig['pageMargin'], string> = {
 
 const formatInlineText = (value: string): React.ReactNode[] => {
   const normalized = normalizeChapterInlineText(value);
-  const tokens = normalized.split(/(\\*\\*[^*]+\\*\\*|__[^_]+__|\\*[^*\\n]+\\*)/g);
+  const tokens = normalized.split(/(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*)/g);
   return tokens.map((token, index) => {
     const text = (token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))
       ? token.slice(2, -2)
@@ -86,15 +86,9 @@ const renderChapterContent = (raw: string): React.ReactNode[] => {
         <h3
           key={index}
           data-level={block.level}
-          className={`chapter-section-heading level-${Math.min(block.level, 6)} title-font font-bold mt-10 mb-4 pb-2 ${headingClass}`}
+          className={`chapter-section-heading level-${Math.min(block.level, 6)} book-font font-semibold mt-8 mb-3 pb-2 ${headingClass}`}
         >
-          <span className="chapter-heading-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M12 2.8l2.15 6.95L21.1 12l-6.95 2.15L12 21.1l-2.15-6.95L2.9 12l6.95-2.25L12 2.8Z" fill="currentColor" />
-              <circle cx="19.2" cy="5" r="1.35" fill="currentColor" opacity=".55" />
-            </svg>
-          </span>
-          <span>{formatInlineText(block.text)}</span>
+          {formatInlineText(block.text)}
         </h3>
       );
     }
@@ -102,7 +96,6 @@ const renderChapterContent = (raw: string): React.ReactNode[] => {
     if (block.type === 'equation') {
       return (
         <div key={index} className="chapter-equation" role="math" aria-label={block.text}>
-          <span className="chapter-equation-symbol" aria-hidden="true">ƒx</span>
           <div className="chapter-equation-text">{formatInlineText(block.text)}</div>
         </div>
       );
@@ -186,6 +179,26 @@ function loadSavedWorkspace(): SavedWorkspace | null {
   }
 }
 
+function resolveBookConfig(raw?: Partial<BookConfig>): BookConfig {
+  const isUnmodifiedLegacyDefault = raw?.tone === 'Literary' &&
+    raw?.targetAudience === 'General Readers' &&
+    raw?.learningMode === 'one-pass' &&
+    raw?.referenceStyle === 'balanced' &&
+    !raw?.customNote?.trim();
+
+  return {
+    ...DEFAULT_BOOK_CONFIG,
+    ...(raw ?? {}),
+    ...(isUnmodifiedLegacyDefault ? {
+      tone: DEFAULT_BOOK_CONFIG.tone,
+      targetAudience: DEFAULT_BOOK_CONFIG.targetAudience,
+      learningMode: DEFAULT_BOOK_CONFIG.learningMode,
+      referenceStyle: DEFAULT_BOOK_CONFIG.referenceStyle,
+      customNote: DEFAULT_BOOK_CONFIG.customNote,
+    } : {}),
+  };
+}
+
 const App: React.FC = () => {
   const [savedWorkspace] = useState<SavedWorkspace | null>(() => loadSavedWorkspace());
   const recoveredBookIsIncomplete = Boolean(savedWorkspace?.creationMode === 'full-book' &&
@@ -208,11 +221,13 @@ const App: React.FC = () => {
   const [saveState, setSaveState] = useState<'saved' | 'error'>('saved');
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [chapterDraft, setChapterDraft] = useState('');
-  const [readerFontSize, setReaderFontSize] = useState(17);
-  const [readerLineHeight, setReaderLineHeight] = useState(1.95);
+  const [readerFontSize, setReaderFontSize] = useState(16);
+  const [readerLineHeight, setReaderLineHeight] = useState(1.8);
   const [readerTheme, setReaderTheme] = useState<'paper' | 'sepia' | 'night'>('paper');
   const [readerWidth, setReaderWidth] = useState<'comfortable' | 'wide'>('comfortable');
-  const [bookConfig, setBookConfig] = useState<BookConfig>(savedWorkspace?.bookConfig ?? savedWorkspace?.book.config ?? DEFAULT_BOOK_CONFIG);
+  const [bookConfig, setBookConfig] = useState<BookConfig>(() =>
+    resolveBookConfig(savedWorkspace?.bookConfig ?? savedWorkspace?.book.config)
+  );
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAuthorSidebarOpen, setIsAuthorSidebarOpen] = useState(false);
@@ -245,9 +260,27 @@ const App: React.FC = () => {
   );
   const manuscriptWordCount = useMemo(
     () => book?.chapters.reduce((total, chapter) =>
-      total + (chapter.content.match(/\\S+/g)?.length ?? 0), 0) ?? 0,
+      total + (chapter.content.match(/\S+/g)?.length ?? 0), 0) ?? 0,
     [book?.chapters],
   );
+  const liveWordCount = useMemo(
+    () => liveChapterContent.trim().match(/\S+/g)?.length ?? 0,
+    [liveChapterContent],
+  );
+  const draftWordCount = manuscriptWordCount +
+    (status === GenerationState.GENERATING_CONTENT ? liveWordCount : 0);
+  const totalProgressUnits = creationMode === 'book-insights'
+    ? 1
+    : Math.max(book?.tableOfContents.length ?? displayConfig.chapterCount ?? 1, 1);
+  const completedProgressUnits = creationMode === 'book-insights'
+    ? (status === GenerationState.COMPLETED ? 1 : 0)
+    : Math.min(book?.chapters.length ?? 0, totalProgressUnits);
+  const progressPercent = status === GenerationState.COMPLETED
+    ? 100
+    : Math.round((completedProgressUnits / totalProgressUnits) * 100);
+  const progressDetail = creationMode === 'book-insights'
+    ? (status === GenerationState.COMPLETED ? 'Book guide complete' : 'Book guide being written')
+    : `${completedProgressUnits} of ${totalProgressUnits} chapters complete`;
 
   useEffect(() => {
     let active = true;
@@ -1084,8 +1117,11 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                 {book && (
                   <div className="mb-6 grid grid-cols-2 gap-2">
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
-                      <p className="text-[10px] uppercase tracking-wider text-zinc-500">Words</p>
-                      <p className="mt-1 text-lg font-semibold tabular-nums text-zinc-100">{manuscriptWordCount.toLocaleString()}</p>
+                      <p className="text-[10px] uppercase tracking-wider text-zinc-500">Words written</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-zinc-100">{draftWordCount.toLocaleString()}</p>
+                      {status === GenerationState.GENERATING_CONTENT && (
+                        <p className="mt-1 text-[10px] text-indigo-300 tabular-nums">{liveWordCount.toLocaleString()} live words</p>
+                      )}
                     </div>
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
                       <p className="text-[10px] uppercase tracking-wider text-zinc-500">Chapters</p>
@@ -1170,6 +1206,36 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
 
             {/* Book Preview */}
             <div className="flex-1 w-full flex flex-col items-center">
+              {status !== GenerationState.IDLE && (
+                <section aria-label="Writing progress" className="no-print mb-4 w-full max-w-[1040px] rounded-2xl border border-zinc-200 bg-white px-4 py-4 text-zinc-800 shadow-sm">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Manuscript progress</p>
+                      <p className="mt-1 text-sm font-medium text-zinc-700">{progressDetail}</p>
+                    </div>
+                    <span className={`text-sm font-semibold tabular-nums ${status === GenerationState.COMPLETED ? 'text-emerald-700' : 'text-zinc-700'}`}>
+                      {status === GenerationState.COMPLETED ? 'Complete' : status === GenerationState.ERROR ? 'Paused' : `${progressPercent}%`}
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 overflow-hidden rounded-full bg-zinc-100"
+                    role="progressbar"
+                    aria-label="Manuscript completion"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={progressPercent}
+                  >
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-300 ${status === GenerationState.COMPLETED ? 'bg-emerald-600' : 'bg-zinc-700'}`}
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-zinc-500 tabular-nums">
+                    <span>{creationMode === 'book-insights' ? (status === GenerationState.COMPLETED ? '1 of 1 guide complete' : 'Guide in progress') : progressDetail}</span>
+                    <span>{draftWordCount.toLocaleString()} words written{status === GenerationState.GENERATING_CONTENT && liveWordCount > 0 ? ` · ${liveWordCount.toLocaleString()} in the current chapter` : ''}</span>
+                  </div>
+                </section>
+              )}
               {book && (
                 <div className="no-print mb-4 w-full max-w-[1040px] rounded-2xl border border-zinc-800 bg-zinc-900/90 px-4 py-3 shadow-xl">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1199,6 +1265,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
               )}
               <div 
                 ref={bookRef}
+                dir="auto"
                 style={{ maxWidth: readerWidth === 'wide' ? '1040px' : '850px' }}
                 className={`book-container reader-page reader-theme-${readerTheme} shadow-[0_24px_55px_-20px_rgba(0,0,0,0.4)] md:shadow-[0_50px_100px_-20px_rgba(0,0,0,0.5)] rounded-sm ${pagePaddingClass} w-full max-w-none book-font relative transition-all duration-500 min-h-[70vh] md:min-h-[1000px] break-words`}
               >
@@ -1221,10 +1288,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                   <div className="animate-in fade-in duration-1000">
                     {/* Professional Title Page */}
                     <div className="book-title-page text-center py-40 mb-40 flex flex-col items-center justify-center border-b-8 border-double border-zinc-100">
-                      <div className="w-16 h-16 bg-zinc-900 text-white rounded-full flex items-center justify-center mb-16 opacity-10">
-                         <span className="text-3xl title-font font-bold">A</span>
-                      </div>
-                      <h1 className="text-6xl md:text-8xl font-bold title-font mb-6 leading-[1.05] tracking-tight">{book.title}</h1>
+                      <h1 className="text-4xl md:text-5xl font-semibold title-font mb-6 leading-[1.12] tracking-tight">{book.title}</h1>
                       {book.subtitle && <p className="max-w-2xl text-lg md:text-2xl italic leading-relaxed text-zinc-500 mb-10">{book.subtitle}</p>}
                       <div className="w-32 h-0.5 bg-zinc-800 mb-12"></div>
                       <p className="text-3xl uppercase tracking-[0.3em] font-light italic text-zinc-500">By {book.author}</p>
@@ -1241,18 +1305,18 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
 
                     {/* Table of Contents */}
                     <div className="book-toc page-break py-24 mb-40">
-                      <h2 className="text-4xl title-font mb-24 text-center italic font-bold">Table of Contents</h2>
+                      <h2 className="text-3xl title-font mb-16 text-center font-semibold">Table of Contents</h2>
                       <div className="max-w-md mx-auto">
                         <ul className="space-y-8">
                           {book.tableOfContents.map((title, idx) => (
                             <li key={idx} className="flex items-end gap-4">
-                              <span className="text-zinc-200 font-serif italic text-3xl w-10 leading-none">{idx + 1}</span>
+                              <span className="text-zinc-500 font-serif text-xl w-8 leading-none">{idx + 1}</span>
                               {creationMode === 'full-book' ? (
-                                <a href={`#chapter-${idx + 1}`} className="text-xl flex-1 border-b border-dotted border-zinc-200 pb-1 leading-relaxed text-zinc-800 hover:text-indigo-600 hover:border-indigo-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+                                <a href={`#chapter-${idx + 1}`} className="text-base flex-1 border-b border-dotted border-zinc-200 pb-1 leading-relaxed text-zinc-800 hover:text-indigo-600 hover:border-indigo-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
                                   {title}
                                 </a>
                               ) : (
-                                <span className="text-xl flex-1 border-b border-dotted border-zinc-200 pb-1 leading-relaxed text-zinc-800">{title}</span>
+                                <span className="text-base flex-1 border-b border-dotted border-zinc-200 pb-1 leading-relaxed text-zinc-800">{title}</span>
                               )}
                             </li>
                           ))}
@@ -1265,12 +1329,9 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                       <div key={chapter.id} id={`chapter-${idx + 1}`} className="chapter-page page-break pt-24 mb-40 last:mb-0 relative">
                         <div className="chapter-title-container mb-24 text-center">
                           <p className="text-zinc-400 uppercase tracking-[0.5em] text-[10px] mb-6 font-bold">{creationMode === 'book-insights' ? 'Book Insights' : 'Chapter ' + (idx + 1)}</p>
-                          <h2 className="text-5xl md:text-6xl title-font font-bold leading-tight tracking-tight">{chapter.title}</h2>
-                          <div className="mt-8 flex justify-center">
-                             <div className="w-2 h-2 rounded-full bg-zinc-100"></div>
-                          </div>
+                          <h2 className="text-3xl md:text-4xl book-font font-semibold leading-tight tracking-tight">{chapter.title}</h2>
                           {creationMode === 'full-book' && book.chapterPlans?.[idx]?.purpose && (
-                            <p className="mx-auto mt-6 max-w-xl text-sm md:text-base italic leading-relaxed text-zinc-500">{book.chapterPlans[idx].purpose}</p>
+                            <p className="mx-auto mt-6 max-w-xl text-sm md:text-base leading-relaxed text-zinc-500">{book.chapterPlans[idx].purpose}</p>
                           )}
                           <button type="button" onClick={() => startChapterEdit(chapter)} disabled={status === GenerationState.GENERATING_CONTENT} className="no-print mt-5 inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">
                             <span aria-hidden="true">✎</span> Edit chapter
@@ -1286,7 +1347,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                             </div>
                           </div>
                         ) : (
-                          <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
+                          <div className="chapter-body text-base book-font leading-relaxed" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
                             {renderedChapterContent.get(chapter.id) ?? []}
                           </div>
                         )}
@@ -1310,7 +1371,7 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                             Live
                           </span>
                         </div>
-                        <div className="chapter-body text-[16px] md:text-[17px] book-font leading-[1.95]" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
+                        <div className="chapter-body text-base book-font leading-relaxed" style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}>
                           {liveChapterContent
                             ? renderedLiveChapterContent
                             : <p className="text-zinc-400 italic">Preparing the first lines...</p>}
