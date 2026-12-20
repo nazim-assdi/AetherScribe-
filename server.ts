@@ -528,7 +528,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
     - For fiction, use a coherent narrative arc instead of imposing a textbook sequence.
     - Give the book a specific subtitle, a one-sentence reader promise, and one central question that the complete book will answer.
-    - Create a distinct chapter blueprint for every TOC entry: purpose, keyQuestion, readerTransformation, and continuityNote. Every title must match its TOC title exactly.
+    - Create a distinct chapter blueprint for every TOC entry: purpose, keyQuestion, readerTransformation, continuityNote, researchFocus, and evidencePlan. Every title must match its TOC title exactly.
     - Build meaningful dependencies between chapters. Each chapter should use what came before and prepare something necessary for what follows.
     - Never create a chapter solely to inflate the chapter count.
     - Make every chapter title specific, evocative, and intriguing without becoming clickbait or hiding what the chapter is about.
@@ -546,7 +546,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     4. Keep the subtitle, book promise, central question, and chapter blueprints concise and specific.
     5. Each chapter blueprint must state its distinct purpose, key question, reader transformation, continuity note, researchFocus (what needs reliable evidence or verification), and evidencePlan (the most appropriate source or evidence types). For fiction or chapters without factual research needs, say that research is not materially needed rather than inventing sources.
     6. Apply the full author workflow: ${AUTHOR_WORKFLOW_RULES}
-    6. For relevant Islamic or Arabic material, follow these original-script rules: ${ORIGINAL_ARABIC_RULES}
+    7. For relevant Islamic or Arabic material, follow these original-script rules: ${ORIGINAL_ARABIC_RULES}
 
     Output JSON only. All explanatory content must be in ${outputLanguage}; preserve source Arabic only where genuinely required.`,
         config: {
