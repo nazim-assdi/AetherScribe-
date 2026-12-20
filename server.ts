@@ -522,8 +522,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
 
     Structural quality rules:
     - Subject-aware editorial judgment: ${SUBJECT_AWARE_EDITORIAL_RULES}
-  - Complete author workflow: ${AUTHOR_WORKFLOW_RULES}
-    - Author's complete planning, research, writing, and editing method: ${AUTHOR_WORKFLOW_RULES}
+    - Complete author workflow: ${AUTHOR_WORKFLOW_RULES}
     - For instructional or nonfiction books, arrange chapters as a progressive course: foundations and prerequisites first, then core concepts, guided applications, advanced connections, and independent use.
     - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
@@ -716,6 +715,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
   LANGUAGE AND SOURCE-TEXT RULES:
   - Subject-aware editorial judgment: ${SUBJECT_AWARE_EDITORIAL_RULES}
+  - Complete author workflow: ${AUTHOR_WORKFLOW_RULES}
   - This is a strict output-language choice. Write explanations, headings, examples, recaps, and conclusions only in ${language}.
   - Do not switch between Bengali and English.
   - ${ORIGINAL_ARABIC_RULES}
@@ -903,7 +903,6 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       "Create an original, highly readable Book Insights guide for the published book requested here: " + bookTitle + ".\n\n" +
       "OUTPUT LANGUAGE: " + outputLanguage + ". This is a strict selection; write all explanations, headings, examples, and action steps in this language. Preserve proper names and book titles.\n" +
       "ARABIC SOURCE TEXT: " + ORIGINAL_ARABIC_RULES + "\n" +
-  "AUTHOR WORKFLOW: " + AUTHOR_WORKFLOW_RULES + "\n" +
       "SUBJECT-AWARE EDITORIAL JUDGMENT: " + SUBJECT_AWARE_EDITORIAL_RULES + "\n" +
       "COMPLETE AUTHOR WORKFLOW: " + AUTHOR_WORKFLOW_RULES + "\n" +
       "READER: Audience " + targetAudience + "; tone " + tone + ".\n" +
