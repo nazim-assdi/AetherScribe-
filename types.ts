@@ -17,13 +17,13 @@ export interface BookConfig {
 }
 
 export const DEFAULT_BOOK_CONFIG: BookConfig = {
-  tone: 'Literary',
-  targetAudience: 'General Readers',
+  tone: 'Formal',
+  targetAudience: 'Academic & Professional',
   chapterCount: 5,
-  customNote: '',
+  customNote: 'Write in a professional, formal, academically rigorous narrative voice. Keep headings, paragraph lengths, terminology, emphasis, and formatting consistent. Use storytelling only when it genuinely serves the subject; avoid decorative symbols, excessive bold text, and informal phrasing.',
   mathMode: 'automatic',
-  learningMode: 'one-pass',
-  referenceStyle: 'balanced',
+  learningMode: 'narrative',
+  referenceStyle: 'academic',
   pageMargin: 'standard',
 };
 
