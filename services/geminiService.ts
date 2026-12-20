@@ -1,4 +1,4 @@
-import { BookConfig, ChapterPlan } from "../types";
+import { BookConfig, ChapterPlan, OutputLanguage } from "../types";
 import { getSavedGeminiApiKey } from "./apiKeyStore";
 
 export interface BookStructureResponse {
@@ -254,7 +254,8 @@ async function readStreamingJson<T>(
 
 export const generateBookStructure = async (
   topic: string,
-  config?: Partial<BookConfig>,
+  config: Partial<BookConfig> | undefined,
+  language: OutputLanguage,
   signal?: AbortSignal
 ): Promise<BookStructureResponse> => {
   const response = await fetch("/api/book/structure", {
@@ -262,6 +263,7 @@ export const generateBookStructure = async (
     headers: await buildApiHeaders(),
     body: JSON.stringify({
       topic,
+      language,
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       chapterCount: config?.chapterCount,
@@ -312,7 +314,8 @@ export const generateChapterContent = async (
 
 export const generateBookInsights = async (
   bookTitle: string,
-  config?: Partial<BookConfig>,
+  config: Partial<BookConfig> | undefined,
+  language: OutputLanguage,
   signal?: AbortSignal,
   onProgress?: ProgressCallback
 ): Promise<BookInsightsResponse> => {
@@ -321,6 +324,7 @@ export const generateBookInsights = async (
     headers: await buildApiHeaders(),
     body: JSON.stringify({
       bookTitle,
+      language,
       tone: config?.tone,
       targetAudience: config?.targetAudience,
       learningMode: config?.learningMode ?? "one-pass",
