@@ -444,6 +444,20 @@ function normalizeOutputLanguage(raw: unknown): "Bengali" | "English" {
 
 const ORIGINAL_ARABIC_RULES = "When the subject genuinely requires Qur'anic verses, authentic hadith, duas, or established Arabic invocations:\n- Preserve the original Arabic in Arabic script; never replace it with Bengali or Latin transliteration.\n- Put the Arabic text on its own line, then give a clear translation in the selected output language.\n- Add a reliable source reference when known. Never invent wording, diacritics, attribution, hadith grading, page numbers, or references.\n- If the exact Arabic wording or source cannot be verified confidently, do not fabricate it; describe the meaning and clearly note that the quotation needs verification.\n- Keep all normal explanation, headings, examples, and guidance in the selected output language. Do not switch the book's prose into a third language.";
 
+const SUBJECT_AWARE_EDITORIAL_RULES = [
+  "Before drafting, silently identify the actual purpose and type of this work: fiction, narrative nonfiction, textbook or tutorial, religious study, biography or history, practical guide, research-based explanation, or a genuine hybrid. Do not print private reasoning, hidden thoughts, or a checklist.",
+  "Choose depth, vocabulary, evidence standards, chapter shape, examples, pacing, and formatting for this exact subject, reader, and chapter promise. Never force one reusable template onto every book.",
+  "For each section, example, analogy, equation, activity, quiz, story, quotation, Arabic passage, citation, recap, or action plan, decide whether it materially helps the reader understand or apply this subject. Include it only when useful; omit it when irrelevant.",
+  "Build a coherent progression: explain necessary prerequisites, define unfamiliar terms before relying on them, correct likely misconceptions, develop the central idea, and connect the chapter to the book's larger purpose. Do not repeat earlier chapters merely to fill space.",
+  "Separate established facts, the author's or scholar's position, interpretation, opinion, recommendations, and hypothetical examples. Label hypothetical examples clearly; never invent real people, events, research, statistics, quotations, or personal experiences.",
+  "For scientific, historical, medical, legal, financial, current, or disputed claims, use careful wording, explain important limits, and distinguish strong evidence from uncertainty. Never claim to have browsed, checked a live source, or verified a current fact when no such source check occurred.",
+  "Treat references as an accuracy tool, not decoration. Cite only traceable sources genuinely relevant to the claim. Never invent a book, author, publisher, date, journal, page, DOI, ISBN, URL, quotation, or source detail; mark uncertain bibliographic details for verification.",
+  "For Islamic material, distinguish Qur'an, hadith, scholarly interpretation, juristic disagreement, and personal reflection. Do not present one interpretation as universal consensus when recognized differences exist. Do not issue an unqualified ruling where context or qualified scholarship is needed.",
+  "Use Arabic only when the subject genuinely calls for original Arabic source text, such as a relevant Qur'anic verse, hadith, established dua, or Arabic term whose original form matters. Preserve exact Arabic script and put its selected-language translation nearby. Never invent, reconstruct, embellish, or guess sacred wording, diacritics, attribution, authenticity grading, or references.",
+  "If exact source text or attribution is uncertain, do not manufacture a quotation. Explain the meaning in the selected language and explicitly mark the exact wording or reference as needing verification.",
+  "Before returning the work, silently review relevance, factual consistency, chapter continuity, language consistency, names, dates, calculations, citations, and unnecessary repetition. Correct clear problems without adding a visible self-review section."
+].join("\n- ");
+
 app.post("/api/book/structure", async (req: Request, res: Response) => {
   try {
     const rawTopic = req.body?.topic;
@@ -481,6 +495,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     ${customNote ? `- Additional Style Direction: ${customNote}` : ""}
 
     Structural quality rules:
+    - Subject-aware editorial judgment: ${SUBJECT_AWARE_EDITORIAL_RULES}
     - For instructional or nonfiction books, arrange chapters as a progressive course: foundations and prerequisites first, then core concepts, guided applications, advanced connections, and independent use.
     - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
@@ -665,6 +680,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   Language: ${language}
 
   LANGUAGE AND SOURCE-TEXT RULES:
+  - Subject-aware editorial judgment: ${SUBJECT_AWARE_EDITORIAL_RULES}
   - This is a strict output-language choice. Write explanations, headings, examples, recaps, and conclusions only in ${language}.
   - Do not switch between Bengali and English.
   - ${ORIGINAL_ARABIC_RULES}
@@ -713,8 +729,9 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Keep paragraphs focused, normally 2–5 sentences. Use bullets or numbered steps only when they improve scanning or following a procedure.
   - Mark a central takeaway with a concise heading such as "Key Idea" or its natural equivalent in the chapter language.
   - Put worked examples, practice questions, and their answer key in clearly separated sections.
-  - End nonfiction or instructional chapters with "Quick Recap", "Check Your Understanding", "Answer Key", and "Apply It" (translate headings naturally into the book language). Keep the answer key after all questions so readers can try first.
-  - Add a chapter-level "References" or "Further Reading" section when relevant. Use numbered markers [1], [2] in the body and matching entries at the end. If no reliable source can be named, do not invent one; state that source verification is needed.
+  - For instructional chapters, include a concise recap, understanding check, answer key, or application exercise only when it serves the learning outcome. For fiction, narrative, reflective, or other non-instructional chapters, do not force quizzes or textbook sections. Keep any selected headings in the book language.
+  - Add a chapter-level "References" or "Further Reading" section only when this chapter materially relies on source-based claims. Use numbered markers [1], [2] in the body and matching entries at the end. If no reliable source can be named, do not invent one; state that source verification is needed.
+  - Never imply that live research or source verification was performed unless the source was actually supplied or checked in this session.
   - Keep section labels and explanations in the detected book language. Keep common technical terms in English only when translation would reduce clarity.
 
   Critical Writing Rules:
@@ -848,6 +865,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       "Create an original, highly readable Book Insights guide for the published book requested here: " + bookTitle + ".\n\n" +
       "OUTPUT LANGUAGE: " + outputLanguage + ". This is a strict selection; write all explanations, headings, examples, and action steps in this language. Preserve proper names and book titles.\n" +
       "ARABIC SOURCE TEXT: " + ORIGINAL_ARABIC_RULES + "\n" +
+      "SUBJECT-AWARE EDITORIAL JUDGMENT: " + SUBJECT_AWARE_EDITORIAL_RULES + "\n" +
       "READER: Audience " + targetAudience + "; tone " + tone + ".\n" +
       "Learning method: " + LEARNING_MODE_INSTRUCTIONS[learningMode] + "\n" +
       "Reference preference: " + REFERENCE_STYLE_INSTRUCTIONS[referenceStyle] + "\n" +
@@ -870,7 +888,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       "- Add common misunderstandings, limitations, a practical action plan, a memorable recap, and reflection questions with short suggested answers.\n" +
       "- Avoid filler, repeated claims, generic praise, clickbait, and exaggerated promises. Use short paragraphs and meaningful Markdown headings.\n" +
       "- Design for first-read clarity, but never promise guaranteed mastery.\n" +
-      "\nREQUIRED SECTIONS (translate headings naturally): A compelling opening and identification; The Book in One Minute; Central Message; The Book Explained Simply; 5–8 Key Ideas; How the Ideas Fit Together; Misunderstandings and Limitations; Practical Action Plan; Memorable Recap; Reflection Questions with Suggested Answers; References or Further Reading only when known and relevant.\n\n" +
+      "\nSUGGESTED SECTIONS (adapt to the identified book and omit irrelevant sections; translate headings naturally): A compelling opening and identification; The Book in One Minute; Central Message; The Book Explained Simply; 4–6 Key Ideas; How the Ideas Fit Together; Misunderstandings and Limitations; Practical Action Plan; Memorable Recap; Reflection Questions with Suggested Answers; References or Further Reading only when known and relevant.\n\n" +
       "Return JSON only with title, author, genre, tableOfContents (5–6 headings), language (exactly " + outputLanguage + "), content (a focused original guide in Markdown), and summary (concise central message).";
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
