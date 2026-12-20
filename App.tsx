@@ -697,15 +697,29 @@ const App: React.FC = () => {
         }
         const base64Data = btoa(binary);
         const { FileSharer } = await import('@capgo/capacitor-file-sharer');
-        const saved = await FileSharer.save({
-          filename: fileName,
-          contentType: 'application/pdf',
-          base64Data,
-          android: {
-            saveDirectory: 'downloads',
-            relativePath: 'Download/AetherScribe',
-          },
-        });
+        let saved: { uri?: string };
+        try {
+          saved = await FileSharer.save({
+            filename: fileName,
+            contentType: 'application/pdf',
+            base64Data,
+            android: {
+              saveDirectory: 'downloads',
+              relativePath: 'Download/AetherScribe',
+            },
+          });
+        } catch (saveError) {
+          if (!Capacitor.isNativePlatform()) throw saveError;
+          await FileSharer.share({
+            filename: fileName,
+            contentType: 'application/pdf',
+            base64Data,
+            title: fileName,
+            text: 'AetherScribe manuscript PDF',
+          });
+          setPdfSaveMessage('Automatic save was unavailable. Choose Save to Files or Drive from the Android share menu.');
+          return;
+        }
         if (Capacitor.getPlatform() === 'ios') {
           setPdfSaveMessage('PDF is ready. Choose Save to Files in the iOS share sheet.');
         } else if (Capacitor.isNativePlatform()) {
