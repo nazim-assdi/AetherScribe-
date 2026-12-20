@@ -298,7 +298,7 @@ function normalizeTone(raw: unknown): string {
     if (ALLOWED_TONES.has(trimmed)) return trimmed;
     if (trimmed) return trimmed;
   }
-  return "Literary";
+  return "Formal";
 }
 
 function normalizeAudience(raw: unknown): string {
@@ -307,7 +307,7 @@ function normalizeAudience(raw: unknown): string {
     if (ALLOWED_AUDIENCES.has(trimmed)) return trimmed;
     if (trimmed) return trimmed;
   }
-  return "General Readers";
+  return "Academic & Professional";
 }
 
 type MathMode = "automatic" | "step-by-step" | "formula-reference" | "minimal";
@@ -341,12 +341,12 @@ type ReferenceStyle = "balanced" | "academic" | "beginner";
 
 function normalizeLearningMode(raw: unknown): LearningMode {
   const allowed: LearningMode[] = ["one-pass", "deep-dive", "narrative"];
-  return typeof raw === "string" && allowed.includes(raw as LearningMode) ? raw as LearningMode : "one-pass";
+  return typeof raw === "string" && allowed.includes(raw as LearningMode) ? raw as LearningMode : "narrative";
 }
 
 function normalizeReferenceStyle(raw: unknown): ReferenceStyle {
   const allowed: ReferenceStyle[] = ["balanced", "academic", "beginner"];
-  return typeof raw === "string" && allowed.includes(raw as ReferenceStyle) ? raw as ReferenceStyle : "balanced";
+  return typeof raw === "string" && allowed.includes(raw as ReferenceStyle) ? raw as ReferenceStyle : "academic";
 }
 
 const LEARNING_MODE_INSTRUCTIONS: Record<LearningMode, string> = {
@@ -460,7 +460,8 @@ const SUBJECT_AWARE_EDITORIAL_RULES = [
   "For Islamic material, distinguish Qur'an, hadith, scholarly interpretation, juristic disagreement, and personal reflection. Do not present one interpretation as universal consensus when recognized differences exist. Do not issue an unqualified ruling where context or qualified scholarship is needed.",
   "Use Arabic only when the subject genuinely calls for original Arabic source text, such as a relevant Qur'anic verse, hadith, established dua, or Arabic term whose original form matters. Preserve exact Arabic script and put its selected-language translation nearby. Never invent, reconstruct, embellish, or guess sacred wording, diacritics, attribution, authenticity grading, or references.",
   "If exact source text or attribution is uncertain, do not manufacture a quotation. Explain the meaning in the selected language and explicitly mark the exact wording or reference as needing verification.",
-  "Before returning the work, silently review relevance, factual consistency, chapter continuity, language consistency, names, dates, calculations, citations, and unnecessary repetition. Correct clear problems without adding a visible self-review section."
+  "Before returning the work, silently review relevance, factual consistency, chapter continuity, language consistency, names, dates, calculations, citations, and unnecessary repetition. Correct clear problems without adding a visible self-review section.",
+  "Use a restrained, consistent heading hierarchy: concise level-two headings for main sections and level-three headings only for nested subsections. Avoid level-one headings within chapter prose, oversized bold emphasis, decorative symbols, icon characters, emojis, and ornamental glyphs."
 ].join("\n- ");
 
 const AUTHOR_WORKFLOW_RULES = [
@@ -480,6 +481,7 @@ const AUTHOR_WORKFLOW_RULES = [
   "Write with a consistent voice and natural rhythm. Use concrete details, specific examples, accurate analogies, varied sentence length, purposeful transitions, and paragraphs that each advance the reader's understanding or the story. Avoid filler, repeated points, generic openings, clichés, and manufactured drama.",
   "Protect originality and ethics: write in original language; do not imitate a living author's distinctive voice; do not plagiarize or reproduce long copyrighted passages; attribute quotations and ideas; protect privacy; avoid defamatory claims; and handle cultures, identities, and sensitive subjects with context and respect.",
   "Use tables, diagrams, timelines, maps, equations, case studies, glossaries, footnotes, endnotes, appendices, acknowledgements, a preface, an introduction, or an index only when they genuinely improve this specific book. Do not add decorative apparatus just to make the manuscript look academic.",
+  "Keep manuscript typography restrained and consistent: use concise level-two headings for main sections and level-three headings only for genuinely nested subsections. Do not use level-one headings inside chapter body text, do not bold whole sentences or paragraphs, and never add decorative Unicode symbols, icon characters, emojis, or ornamental glyphs. Keep emphasis limited to key terms and short phrases.",
   "Revise in distinct passes: (1) structural/developmental edit for purpose, argument, plot, order, and omissions; (2) continuity and evidence check; (3) line edit for clarity, voice, rhythm, and transitions; (4) copy edit for grammar, spelling, terminology, numbers, citations, and formatting; (5) final proofread for remaining errors and export-ready consistency.",
   "Before completing, check that every chapter fulfils its purpose, claims have appropriate support, all citations match real reference entries, dates and names agree, quotations are attributed, counterpoints are treated fairly, headings match the content, the ending fulfils the opening promise, and no irrelevant section has been forced into the book."
 ].join("\n- ");
