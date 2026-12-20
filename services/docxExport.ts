@@ -56,14 +56,11 @@ function chapterParagraphs(chapter: Chapter): Paragraph[] {
           ? HeadingLevel.HEADING_3
           : HeadingLevel.HEADING_4;
       paragraphs.push(new Paragraph({
-        children: [
-          new TextRun({ text: "✦", font: "Aptos Display", bold: true, color: "5B5BD6", size: 28 }),
-          ...inlineRuns("  " + block.text, {
-            bold: true,
-            color: "25253A",
-            size: block.level <= 2 ? 30 : 26,
-          }),
-        ],
+        children: inlineRuns(block.text, {
+          bold: true,
+          color: "262626",
+          size: 26,
+        }),
         heading: headingLevel,
         border: {
           bottom: { style: BorderStyle.SINGLE, size: 5, color: "DCE0EE", space: 7 },
@@ -76,8 +73,7 @@ function chapterParagraphs(chapter: Chapter): Paragraph[] {
     if (block.type === "equation") {
       paragraphs.push(new Paragraph({
         children: [
-          new TextRun({ text: "ƒx", font: "Cambria Math", bold: true, color: "5B5BD6", size: 22 }),
-          new TextRun({ text: "   " + block.text, font: "Cambria Math", bold: true, color: "27272A", size: 25 }),
+          new TextRun({ text: block.text, font: "Cambria Math", color: "27272A", size: 24 }),
         ],
         alignment: AlignmentType.CENTER,
         shading: { type: ShadingType.CLEAR, fill: "F3F4FA", color: "auto" },
@@ -105,7 +101,7 @@ function chapterParagraphs(chapter: Chapter): Paragraph[] {
       block.items.forEach((item, index) => {
         paragraphs.push(new Paragraph({
           children: [
-            new TextRun({ text: String(index + 1) + ". ", bold: true, color: "5B5BD6" }),
+            new TextRun({ text: String(index + 1) + ". ", bold: true, color: "333333" }),
             ...inlineRuns(item),
           ],
           indent: { left: 360 },
