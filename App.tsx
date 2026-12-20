@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, Chapter } from './types';
+import { Book, BookConfig, CreationMode, DEFAULT_BOOK_CONFIG, GenerationState, Chapter, OutputLanguage } from './types';
+import { Capacitor } from '@capacitor/core';
 import { generateBookStructure, generateBookInsights, generateChapterContent } from './services/geminiService';
 import Button from './components/Button';
 import ConfigDrawer from './components/ConfigDrawer';
@@ -40,6 +41,8 @@ const REFERENCE_STYLE_LABELS: Record<BookConfig['referenceStyle'], string> = {
   beginner: 'Beginner-Friendly',
 };
 
+const normalizeOutputLanguage = (value: unknown): OutputLanguage => value === 'English' ? 'English' : 'Bengali';
+
 const PAGE_PADDING_CLASSES: Record<BookConfig['pageMargin'], string> = {
   compact: 'p-5 sm:p-8 md:p-12',
   standard: 'p-5 sm:p-10 md:p-16',
@@ -56,13 +59,22 @@ const formatInlineText = (value: string): React.ReactNode[] => {
   const normalized = normalizeChapterInlineText(value);
   const tokens = normalized.split(/(\\*\\*[^*]+\\*\\*|__[^_]+__|\\*[^*\\n]+\\*)/g);
   return tokens.map((token, index) => {
+    const text = (token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))
+      ? token.slice(2, -2)
+      : token.startsWith('*') && token.endsWith('*')
+        ? token.slice(1, -1)
+        : token;
+    const isArabicOnly = /[\\u0600-\\u06FF]/.test(text) && !/[A-Za-z\\u0980-\\u09FF]/.test(text);
+    const direction = isArabicOnly ? 'rtl' as const : 'auto' as const;
+    const arabicStyle = isArabicOnly ? { fontFamily: '"Noto Naskh Arabic", "Amiri", "Traditional Arabic", serif', unicodeBidi: 'plaintext' as const } : undefined;
     if ((token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))) {
-      return <strong key={index} className="font-semibold text-inherit">{token.slice(2, -2)}</strong>;
+      return <strong key={index} dir={direction} lang={isArabicOnly ? 'ar' : undefined} style={arabicStyle} className="font-semibold text-inherit">{text}</strong>;
     }
     if (token.startsWith('*') && token.endsWith('*')) {
-      return <em key={index}>{token.slice(1, -1)}</em>;
+      return <em key={index} dir={direction} lang={isArabicOnly ? 'ar' : undefined} style={arabicStyle}>{text}</em>;
     }
-    return token;
+    if (isArabicOnly) return <span key={index} dir="rtl" lang="ar" style={arabicStyle} className="text-[1.12em] leading-loose">{text}</span>;
+    return <span key={index} dir="auto">{text}</span>;
   });
 };
 
@@ -184,7 +196,7 @@ const App: React.FC = () => {
     ? recoveredBookIsIncomplete ? GenerationState.ERROR : GenerationState.COMPLETED
     : GenerationState.IDLE);
   const [book, setBook] = useState<Book | null>(savedWorkspace?.book ?? null);
-  const [language, setLanguage] = useState(savedWorkspace?.language ?? 'English');
+  const [language, setLanguage] = useState<OutputLanguage>(normalizeOutputLanguage(savedWorkspace?.language));
   const [currentGeneratingChapter, setCurrentGeneratingChapter] = useState<string | null>(null);
   const [liveChapterContent, setLiveChapterContent] = useState('');
   const [isCopied, setIsCopied] = useState(false);
@@ -323,7 +335,7 @@ const App: React.FC = () => {
       setTopic(parsed.topic);
       setCreationMode(parsed.creationMode);
       setBook(parsed.book);
-      setLanguage(parsed.language);
+      setLanguage(normalizeOutputLanguage(parsed.language));
       setBookConfig(parsed.bookConfig ?? parsed.book.config ?? DEFAULT_BOOK_CONFIG);
       const complete = parsed.creationMode === "book-insights" ||
         parsed.book.chapters.length >= parsed.book.tableOfContents.length;
@@ -464,12 +476,13 @@ const App: React.FC = () => {
         const insights = await generateBookInsights(
           topic.trim(),
           activeConfig,
+          language,
           controller.signal,
           (partial) => setLiveChapterContent(partial)
         );
         if (stopWritingRef.current) return;
 
-        setLanguage(insights.language || 'Bengali');
+        setLanguage(normalizeOutputLanguage(insights.language));
         setBook({
           title: insights.title || topic.trim(),
           author: insights.author || 'Not confidently identified',
@@ -492,9 +505,9 @@ const App: React.FC = () => {
       }
 
       setStatus(GenerationState.GENERATING_TOC);
-      const structure = await generateBookStructure(topic, activeConfig, controller.signal);
+      const structure = await generateBookStructure(topic, activeConfig, language, controller.signal);
       if (stopWritingRef.current) return;
-      setLanguage(structure.language || 'English');
+      setLanguage(normalizeOutputLanguage(structure.language));
 
       const newBook: Book = {
         title: structure.title,
@@ -668,7 +681,6 @@ const App: React.FC = () => {
     const fileName = safeBaseName + '_Manuscript.pdf';
 
     try {
-      // Both browser and desktop exports use the same PDF bytes as the layout source.
       const pdfBlob = await createManuscriptPdfBlob(bookRef.current);
       if (window.aetherDesktop?.savePdf) {
         const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
@@ -677,15 +689,30 @@ const App: React.FC = () => {
         const savedName = result.filePath?.split(/[\\/]/).pop() ?? fileName;
         setPdfSaveMessage(`PDF downloaded to Downloads: ${savedName}`);
       } else {
-        const url = URL.createObjectURL(pdfBlob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setPdfSaveMessage('PDF download started.');
+        const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+        }
+        const base64Data = btoa(binary);
+        const { FileSharer } = await import('@capgo/capacitor-file-sharer');
+        const saved = await FileSharer.save({
+          filename: fileName,
+          contentType: 'application/pdf',
+          base64Data,
+          android: {
+            saveDirectory: 'downloads',
+            relativePath: 'Download/AetherScribe',
+          },
+        });
+        if (Capacitor.getPlatform() === 'ios') {
+          setPdfSaveMessage('PDF is ready. Choose Save to Files in the iOS share sheet.');
+        } else if (Capacitor.isNativePlatform()) {
+          setPdfSaveMessage('PDF saved to Downloads/AetherScribe.');
+        } else {
+          setPdfSaveMessage(saved.uri ? 'PDF downloaded successfully.' : 'PDF download started.');
+        }
       }
     } catch (error) {
       console.error('PDF export failed:', error);
@@ -921,6 +948,20 @@ ${book.chapters.map((c, i) => `\n\n${creationMode === 'book-insights' ? c.title 
                   ? 'From the first page to the final thought, shape a complete reading experience with narrative flow, clear teaching, examples, mathematics, and carefully handled references.'
                   : 'Enter a title and explore the book’s central message, most memorable ideas, simple examples, and real-life value—then discover why the full work may be worth reading.'}
               </p>
+            </div>
+
+            <div className="mb-7 flex flex-wrap items-center justify-center gap-3">
+              <label htmlFor="book-output-language" className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Book language</label>
+              <select
+                id="book-output-language"
+                value={language}
+                onChange={(event) => setLanguage(normalizeOutputLanguage(event.target.value))}
+                className="min-w-[150px] rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-zinc-100 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
+              >
+                <option value="Bengali">বাংলা (Bangla)</option>
+                <option value="English">English</option>
+              </select>
+              <span className="text-[11px] text-zinc-500">Arabic quotations stay in original script when relevant.</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left mb-8">
