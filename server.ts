@@ -381,7 +381,12 @@ const REFERENCE_INTEGRITY_RULES = [
   "Prefer traceable primary sources and reliable publishers or institutions. Avoid low-quality content farms and unattributed claims.",
   "If bibliographic details cannot be recalled with confidence, provide only the details known and label the entry 'details require verification'. Do not fill gaps by guessing.",
   "Use direct quotations sparingly; paraphrase accurately and identify the source. Do not invent quotations or page references.",
-  "Keep references consistent across chapters where possible; do not cite a source merely to make the bibliography look longer."
+  "Keep references consistent across chapters where possible; do not cite a source merely to make the bibliography look longer.",
+  "Every in-text marker must map to a corresponding reference entry, and every entry must be cited in the text or clearly labelled as further reading.",
+  "For an academic or research-heavy chapter, provide a useful bibliography rather than a vague list: author or organization, exact title, publication or journal, year, and DOI or stable URL when known. Never guess missing details.",
+  "For web sources, identify the publishing organization or author and page title, and include the stable URL only when it is genuinely known. Do not create plausible-looking links.",
+  "Do not cite a source simply because its title sounds relevant. If the connection or bibliographic information is uncertain, mark it for verification rather than presenting it as confirmed.",
+  "A reference list is not proof that every claim is true. Use cautious language, explain meaningful disagreement, and avoid overstating what the cited evidence establishes."
 ].join("\n- ");
 
 
@@ -458,6 +463,27 @@ const SUBJECT_AWARE_EDITORIAL_RULES = [
   "Before returning the work, silently review relevance, factual consistency, chapter continuity, language consistency, names, dates, calculations, citations, and unnecessary repetition. Correct clear problems without adding a visible self-review section."
 ].join("\n- ");
 
+const AUTHOR_WORKFLOW_RULES = [
+  "Work like a responsible author, developmental editor, fact-checker, and copy editor. Before drafting, privately plan the work; do not expose hidden chain-of-thought or raw internal deliberations. Show only useful results such as the book promise, outline, chapter purpose, research focus, citations, and editorial notes when appropriate.",
+  "Clarify the reader and purpose: who the book is for, what the reader already knows, what problem or curiosity brings them here, what the book should change, the appropriate reading level, and what is outside the book's scope.",
+  "Establish the book's central promise, thesis or dramatic question, subject boundaries, original contribution, point of view, tone, voice, and the single thread that holds the complete manuscript together.",
+  "Plan before drafting: choose a structure suited to the genre; sequence prerequisites and ideas; give each chapter one distinct job; identify what belongs in each chapter, what must be saved for later, and how chapters connect without repetition.",
+  "Create a research map for factual books: list the claims and questions that need evidence; prefer primary sources where appropriate; use authoritative institutions, original documents, scholarly books, peer-reviewed work, and reputable publishers; compare independent sources; note conflicting evidence, dates, methods, limitations, and the source's perspective.",
+  "Evaluate evidence rather than collecting impressive-looking references. Distinguish direct evidence, expert consensus, historical interpretation, disputed claims, anecdote, hypothesis, and opinion. Include counterarguments or credible alternative explanations when they materially affect the subject.",
+  "Keep source notes accurate: connect each citation to the exact claim it supports; use a consistent citation style; provide author or organization, title, publication or journal, year, and DOI or stable URL when confidently known. Include page numbers only when actually known. Never invent bibliographic details or pretend to have performed live research.",
+  "For history and biography, check chronology, dates, names, places, primary records, source bias, and scholarly disagreement. Distinguish what is documented from what is inferred, disputed, or unknown.",
+  "For science, health, law, finance, and technical subjects, define scope and jurisdiction or context; distinguish established guidance from emerging evidence; include important risks, assumptions, units, version dates, and limitations. Do not turn general information into an unsupported personal diagnosis, legal ruling, or financial promise.",
+  "For Islamic and other religious studies, identify the tradition and scope; distinguish scripture, hadith or other canonical texts, scholarly commentary, school-specific rulings, historical context, and personal reflection. Represent recognized scholarly differences fairly. Preserve relevant Arabic source text exactly, translate it into the selected language, and cite the precise surah and verse or hadith collection and identifier only when verified. Never invent sacred wording, grading, attribution, or a ruling.",
+  "For fiction, plan character desire, need, motivation, contradiction, change, relationships, stakes, conflict, setting, point of view, scene purpose, dialogue subtext, pacing, tension, themes, symbolism, and a satisfying ending. Keep continuity of names, ages, timelines, geography, objects, and character knowledge. Do not turn fiction into a lecture or fabricate real-world facts presented as true.",
+  "For instructional writing, define learning outcomes and prerequisites; move from simple to complex; explain terms before use; anticipate misconceptions; use accurate examples and worked steps; add exercises, answer keys, diagrams, or memory aids only when they genuinely help.",
+  "For practical guides, give safe and realistic steps, prerequisites, tools, decision points, failure cases, troubleshooting, maintenance, and clear warnings where needed. For literary or reflective books, prioritize voice, emotional truth, imagery, rhythm, and meaningful insight instead of procedural sections.",
+  "Write with a consistent voice and natural rhythm. Use concrete details, specific examples, accurate analogies, varied sentence length, purposeful transitions, and paragraphs that each advance the reader's understanding or the story. Avoid filler, repeated points, generic openings, clichés, and manufactured drama.",
+  "Protect originality and ethics: write in original language; do not imitate a living author's distinctive voice; do not plagiarize or reproduce long copyrighted passages; attribute quotations and ideas; protect privacy; avoid defamatory claims; and handle cultures, identities, and sensitive subjects with context and respect.",
+  "Use tables, diagrams, timelines, maps, equations, case studies, glossaries, footnotes, endnotes, appendices, acknowledgements, a preface, an introduction, or an index only when they genuinely improve this specific book. Do not add decorative apparatus just to make the manuscript look academic.",
+  "Revise in distinct passes: (1) structural/developmental edit for purpose, argument, plot, order, and omissions; (2) continuity and evidence check; (3) line edit for clarity, voice, rhythm, and transitions; (4) copy edit for grammar, spelling, terminology, numbers, citations, and formatting; (5) final proofread for remaining errors and export-ready consistency.",
+  "Before completing, check that every chapter fulfils its purpose, claims have appropriate support, all citations match real reference entries, dates and names agree, quotations are attributed, counterpoints are treated fairly, headings match the content, the ending fulfils the opening promise, and no irrelevant section has been forced into the book."
+].join("\n- ");
+
 app.post("/api/book/structure", async (req: Request, res: Response) => {
   try {
     const rawTopic = req.body?.topic;
@@ -496,6 +522,8 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
 
     Structural quality rules:
     - Subject-aware editorial judgment: ${SUBJECT_AWARE_EDITORIAL_RULES}
+  - Complete author workflow: ${AUTHOR_WORKFLOW_RULES}
+    - Author's complete planning, research, writing, and editing method: ${AUTHOR_WORKFLOW_RULES}
     - For instructional or nonfiction books, arrange chapters as a progressive course: foundations and prerequisites first, then core concepts, guided applications, advanced connections, and independent use.
     - Give every chapter one distinct central learning outcome; avoid repeating the same lesson under different titles.
     - Build a clear dependency between chapters so each chapter prepares the reader for the next.
@@ -517,7 +545,8 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     2. Use "Najim" as the author name in English books and "নাজিম" in Bengali books.
     3. Create exactly ${chapterCount} distinct chapters with a logical sequence and no duplicated purpose.
     4. Keep the subtitle, book promise, central question, and chapter blueprints concise and specific.
-    5. Each blueprint must briefly state its unique purpose, key question, reader transformation, and continuity note.
+    5. Each chapter blueprint must state its distinct purpose, key question, reader transformation, continuity note, researchFocus (what needs reliable evidence or verification), and evidencePlan (the most appropriate source or evidence types). For fiction or chapters without factual research needs, say that research is not materially needed rather than inventing sources.
+    6. Apply the full author workflow: ${AUTHOR_WORKFLOW_RULES}
     6. For relevant Islamic or Arabic material, follow these original-script rules: ${ORIGINAL_ARABIC_RULES}
 
     Output JSON only. All explanatory content must be in ${outputLanguage}; preserve source Arabic only where genuinely required.`,
@@ -544,8 +573,10 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
                     keyQuestion: { type: Type.STRING },
                     readerTransformation: { type: Type.STRING },
                     continuityNote: { type: Type.STRING },
+                    researchFocus: { type: Type.STRING },
+                    evidencePlan: { type: Type.STRING },
                   },
-                  required: ["title", "purpose", "keyQuestion", "readerTransformation", "continuityNote"],
+                  required: ["title", "purpose", "keyQuestion", "readerTransformation", "continuityNote", "researchFocus", "evidencePlan"],
                 },
               },
               tableOfContents: {
@@ -573,7 +604,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
       subtitle: string;
       bookPromise: string;
       centralQuestion: string;
-      chapterPlans: Array<{ title: string; purpose: string; keyQuestion: string; readerTransformation: string; continuityNote: string }>;
+      chapterPlans: Array<{ title: string; purpose: string; keyQuestion: string; readerTransformation: string; continuityNote: string; researchFocus: string; evidencePlan: string }>;
       tableOfContents: string[];
       language: string;
     }>(text);
@@ -594,6 +625,8 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
         keyQuestion: cleanText(plan?.keyQuestion, 400),
         readerTransformation: cleanText(plan?.readerTransformation, 500),
         continuityNote: cleanText(plan?.continuityNote, 500),
+        researchFocus: cleanText(plan?.researchFocus, 500),
+        evidencePlan: cleanText(plan?.evidencePlan, 500),
       };
     });
     res.json({
@@ -668,6 +701,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const chapterKeyQuestion = typeof rawPlan.keyQuestion === "string" ? rawPlan.keyQuestion.trim().slice(0, 400) : "";
     const readerTransformation = typeof rawPlan.readerTransformation === "string" ? rawPlan.readerTransformation.trim().slice(0, 500) : "";
     const continuityNote = typeof rawPlan.continuityNote === "string" ? rawPlan.continuityNote.trim().slice(0, 500) : "";
+    const researchFocus = typeof rawPlan.researchFocus === "string" ? rawPlan.researchFocus.trim().slice(0, 500) : "";
+    const evidencePlan = typeof rawPlan.evidencePlan === "string" ? rawPlan.evidencePlan.trim().slice(0, 500) : "";
     const chapterPositionInstruction =
       chapterNumber === 1
         ? "This is the opening chapter. Begin the reader's journey with a compelling, specific entry point and establish the central promise without spending pages on generic preamble."
@@ -695,6 +730,8 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   ${chapterKeyQuestion ? `- Central question to answer: ${chapterKeyQuestion}` : ""}
   ${readerTransformation ? `- What should change for the reader by the end: ${readerTransformation}` : ""}
   ${continuityNote ? `- Continuity design: ${continuityNote}` : ""}
+  ${researchFocus ? `- Research focus from the book plan: ${researchFocus}` : ""}
+  ${evidencePlan ? `- Evidence plan from the book plan: ${evidencePlan}` : ""}
   - Treat the blueprint as an editorial contract, not text to repeat. Do not fully cover a later chapter's main subject early.
   - Keep names, dates, narrative facts, terminology, assumptions, and claims consistent throughout the book.
   ${nextChapterTitle ? `- The next chapter is "${nextChapterTitle}". Create a natural bridge only when it serves the reader; do not summarize or spoil it.` : ""}
@@ -717,6 +754,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Reference instructions: ${REFERENCE_STYLE_INSTRUCTIONS[referenceStyle]}
   - Citation integrity rules:
   - ${REFERENCE_INTEGRITY_RULES}
+  - Apply the author's research and source-note process: ${AUTHOR_WORKFLOW_RULES}
 
   Mathematical Accuracy & Presentation:
   - Selected Math Mode: ${mathMode}
@@ -865,7 +903,9 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       "Create an original, highly readable Book Insights guide for the published book requested here: " + bookTitle + ".\n\n" +
       "OUTPUT LANGUAGE: " + outputLanguage + ". This is a strict selection; write all explanations, headings, examples, and action steps in this language. Preserve proper names and book titles.\n" +
       "ARABIC SOURCE TEXT: " + ORIGINAL_ARABIC_RULES + "\n" +
+  "AUTHOR WORKFLOW: " + AUTHOR_WORKFLOW_RULES + "\n" +
       "SUBJECT-AWARE EDITORIAL JUDGMENT: " + SUBJECT_AWARE_EDITORIAL_RULES + "\n" +
+      "COMPLETE AUTHOR WORKFLOW: " + AUTHOR_WORKFLOW_RULES + "\n" +
       "READER: Audience " + targetAudience + "; tone " + tone + ".\n" +
       "Learning method: " + LEARNING_MODE_INSTRUCTIONS[learningMode] + "\n" +
       "Reference preference: " + REFERENCE_STYLE_INSTRUCTIONS[referenceStyle] + "\n" +

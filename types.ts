@@ -33,6 +33,8 @@ export interface ChapterPlan {
   keyQuestion: string;
   readerTransformation: string;
   continuityNote: string;
+  researchFocus?: string;
+  evidencePlan?: string;
 }
 
 export interface Chapter {
