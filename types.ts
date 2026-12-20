@@ -1,4 +1,5 @@
 export type CreationMode = "full-book" | "book-insights";
+export type OutputLanguage = "Bengali" | "English";
 export type MathMode = "automatic" | "step-by-step" | "formula-reference" | "minimal";
 export type LearningMode = "one-pass" | "deep-dive" | "narrative";
 export type ReferenceStyle = "balanced" | "academic" | "beginner";
@@ -18,7 +19,7 @@ export interface BookConfig {
 export const DEFAULT_BOOK_CONFIG: BookConfig = {
   tone: 'Literary',
   targetAudience: 'General Readers',
-  chapterCount: 7,
+  chapterCount: 5,
   customNote: '',
   mathMode: 'automatic',
   learningMode: 'one-pass',
