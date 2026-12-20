@@ -428,7 +428,7 @@ function normalizeChapterCount(raw: unknown): number {
   if (Number.isFinite(parsed)) {
     return Math.max(3, Math.min(12, Math.round(parsed)));
   }
-  return 7;
+  return 5;
 }
 
 function normalizeCustomNote(raw: unknown): string {
@@ -437,6 +437,12 @@ function normalizeCustomNote(raw: unknown): string {
   }
   return "";
 }
+
+function normalizeOutputLanguage(raw: unknown): "Bengali" | "English" {
+  return raw === "English" ? "English" : "Bengali";
+}
+
+const ORIGINAL_ARABIC_RULES = "When the subject genuinely requires Qur'anic verses, authentic hadith, duas, or established Arabic invocations:\n- Preserve the original Arabic in Arabic script; never replace it with Bengali or Latin transliteration.\n- Put the Arabic text on its own line, then give a clear translation in the selected output language.\n- Add a reliable source reference when known. Never invent wording, diacritics, attribution, hadith grading, page numbers, or references.\n- If the exact Arabic wording or source cannot be verified confidently, do not fabricate it; describe the meaning and clearly note that the quotation needs verification.\n- Keep all normal explanation, headings, examples, and guidance in the selected output language. Do not switch the book's prose into a third language.";
 
 app.post("/api/book/structure", async (req: Request, res: Response) => {
   try {
@@ -447,6 +453,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     }
 
     const topic = rawTopic.trim().slice(0, 2000);
+    const outputLanguage = normalizeOutputLanguage(req.body?.language);
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const chapterCount = normalizeChapterCount(req.body?.chapterCount);
@@ -489,19 +496,19 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
     - Apply these reader-engagement principles:
     - ${READER_ENGAGEMENT_RULES}
 
+    Output language: ${outputLanguage}. This is a strict user selection; never infer a different language from the book title or topic.
     Tasks:
-    1. Detect the primary language of the input (Bengali, English, etc.).
-    2. Design a deep, meaningful book structure in that same language tailored to the requested writing tone ("${tone}") and target audience ("${targetAudience}").
-    3. The title must be sophisticated, evocative, and reflect the "${tone}" tone.
-    4. The author name MUST be "Najim" (or "নাজিম" if the detected language is Bengali).
-    5. Table of contents must have EXACTLY ${chapterCount} chapters with a cohesive narrative arc suited to the requested genre, tone, and audience.
-    6. Return subtitle, bookPromise, and centralQuestion in the detected language; make them specific rather than generic.
-    7. Return exactly ${chapterCount} chapterPlans in the same order as tableOfContents. Every plan must include title, purpose, keyQuestion, readerTransformation, and continuityNote. Its title must match the corresponding TOC entry exactly.
-    8. Keep every plan distinct; do not make all chapters repeat the same lesson or use the same narrative device.
+    1. Design every title, chapter plan, and outline field in ${outputLanguage}.
+    2. Use "Najim" as the author name in English books and "নাজিম" in Bengali books.
+    3. Create exactly ${chapterCount} distinct chapters with a logical sequence and no duplicated purpose.
+    4. Keep the subtitle, book promise, central question, and chapter blueprints concise and specific.
+    5. Each blueprint must briefly state its unique purpose, key question, reader transformation, and continuity note.
+    6. For relevant Islamic or Arabic material, follow these original-script rules: ${ORIGINAL_ARABIC_RULES}
 
-    Output JSON only. All content must be in the detected language.`,
+    Output JSON only. All explanatory content must be in ${outputLanguage}; preserve source Arabic only where genuinely required.`,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          maxOutputTokens: 3200,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -582,6 +589,7 @@ app.post("/api/book/structure", async (req: Request, res: Response) => {
       centralQuestion: cleanText(parsed.centralQuestion, 400),
       tableOfContents,
       chapterPlans,
+      language: outputLanguage,
     });
   } catch (error) {
     const status = extractErrorStatus(error);
@@ -613,10 +621,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
 
     const bookTitle = rawBookTitle.trim().slice(0, 500);
     const chapterTitle = rawChapterTitle.trim().slice(0, 500);
-    const language =
-      typeof rawLanguage === "string" && rawLanguage.trim()
-        ? rawLanguage.trim().slice(0, 100)
-        : "English";
+    const language = normalizeOutputLanguage(rawLanguage);
     const prevSummary =
       typeof rawPrevSummary === "string" ? rawPrevSummary.trim().slice(0, 4000) : "";
     const tone = normalizeTone(req.body?.tone);
@@ -658,6 +663,11 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
     const prompt = `Write a professional, human-sounding literary chapter for the book "${bookTitle}".
   Chapter Title: "${chapterTitle}"
   Language: ${language}
+
+  LANGUAGE AND SOURCE-TEXT RULES:
+  - This is a strict output-language choice. Write explanations, headings, examples, recaps, and conclusions only in ${language}.
+  - Do not switch between Bengali and English.
+  - ${ORIGINAL_ARABIC_RULES}
 
   Editorial Brief:
   - Writing Tone: ${tone} (maintain this voice consistently throughout the chapter)
@@ -712,7 +722,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
   - Use sensory details, metaphors, and natural conversational or narrative flow appropriate for the "${tone}" tone.
   - If writing in Bengali, use "Sadhu-Cholit" mix appropriate for modern literature (Shuddho).
   - Show, don't just tell.
-  - Length: Use only as much detail as the chapter needs. Prefer concise, complete explanations with enough examples and practice to teach the topic; never pad the chapter to meet an arbitrary word count.
+  - Length: Aim for about 600–800 useful words for a normal chapter. Be complete but concise; avoid repeated ideas or padding. Stop once the chapter's purpose is fulfilled.
   - Structure with varied paragraph lengths.
   
   ${prevSummary ? `Continuity from previous events: ${prevSummary}` : ""}
@@ -749,6 +759,7 @@ app.post("/api/book/chapter", async (req: Request, res: Response) => {
           contents: prompt,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            maxOutputTokens: 2600,
             responseMimeType: "application/json",
             responseSchema: {
               type: Type.OBJECT,
@@ -824,6 +835,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
     }
 
     const bookTitle = rawBookTitle.trim().slice(0, 500);
+    const outputLanguage = normalizeOutputLanguage(req.body?.language);
     const tone = normalizeTone(req.body?.tone);
     const targetAudience = normalizeAudience(req.body?.targetAudience);
     const learningMode = normalizeLearningMode(req.body?.learningMode);
@@ -834,7 +846,8 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
     const prompt =
       "Act as an outstanding book analyst, teacher, and literary editor.\n" +
       "Create an original, highly readable Book Insights guide for the published book requested here: " + bookTitle + ".\n\n" +
-      "OUTPUT LANGUAGE: If the user has not explicitly requested another language, write in Bengali. If the request clearly asks for English or another language, use it. Preserve the book's original title and established names.\n" +
+      "OUTPUT LANGUAGE: " + outputLanguage + ". This is a strict selection; write all explanations, headings, examples, and action steps in this language. Preserve proper names and book titles.\n" +
+      "ARABIC SOURCE TEXT: " + ORIGINAL_ARABIC_RULES + "\n" +
       "READER: Audience " + targetAudience + "; tone " + tone + ".\n" +
       "Learning method: " + LEARNING_MODE_INSTRUCTIONS[learningMode] + "\n" +
       "Reference preference: " + REFERENCE_STYLE_INSTRUCTIONS[referenceStyle] + "\n" +
@@ -852,13 +865,13 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       BOOK_INSIGHTS_READER_INVITATION_RULES + "\n" +
       "\nTEACHING METHOD:\n" +
       "- Start with a compelling but honest hook. State the central message in one simple sentence, then unpack it with a familiar analogy.\n" +
-      "- Explain 5–8 important ideas one by one. For each: plain meaning, why it matters, a relatable example, and how to apply it.\n" +
+      "- Explain 4–6 important ideas one by one. For each: plain meaning, why it matters, one relatable example, and one practical application.\n" +
       "- Show how the ideas connect; avoid disconnected generic advice.\n" +
       "- Add common misunderstandings, limitations, a practical action plan, a memorable recap, and reflection questions with short suggested answers.\n" +
       "- Avoid filler, repeated claims, generic praise, clickbait, and exaggerated promises. Use short paragraphs and meaningful Markdown headings.\n" +
       "- Design for first-read clarity, but never promise guaranteed mastery.\n" +
       "\nREQUIRED SECTIONS (translate headings naturally): A compelling opening and identification; The Book in One Minute; Central Message; The Book Explained Simply; 5–8 Key Ideas; How the Ideas Fit Together; Misunderstandings and Limitations; Practical Action Plan; Memorable Recap; Reflection Questions with Suggested Answers; References or Further Reading only when known and relevant.\n\n" +
-      "Return JSON only with title, author, genre, tableOfContents (5–8 headings), language, content (complete original guide in Markdown), and summary (concise central message).";
+      "Return JSON only with title, author, genre, tableOfContents (5–6 headings), language (exactly " + outputLanguage + "), content (a focused original guide in Markdown), and summary (concise central message).";
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -884,6 +897,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
           contents: prompt,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            maxOutputTokens: 3800,
             responseMimeType: "application/json",
             responseSchema: {
               type: Type.OBJECT,
@@ -938,7 +952,7 @@ app.post("/api/book/insights", async (req: Request, res: Response) => {
       content: string;
       summary: string;
     }>(trimmed);
-    res.write("data: " + JSON.stringify({ type: "result", data: parsed }) + "\n\n");
+    res.write("data: " + JSON.stringify({ type: "result", data: { ...parsed, language: outputLanguage } }) + "\n\n");
     res.end();
   } catch (error) {
     if (heartbeat) {
