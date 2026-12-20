@@ -420,7 +420,7 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
             </div>
             <div className="flex justify-between text-[11px] text-zinc-500 mt-1.5 px-1 tabular-nums">
               <span>{MIN_CHAPTERS} (Short)</span>
-              <span>7 (Standard)</span>
+              <span>5 (Standard)</span>
               <span>{MAX_CHAPTERS} (Epic)</span>
             </div>
           </section>
