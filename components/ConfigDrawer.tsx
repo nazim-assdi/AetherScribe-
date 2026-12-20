@@ -18,7 +18,7 @@ const TONE_OPTIONS: { value: string; label: string; description: string }[] = [
   {
     value: 'Formal',
     label: 'Formal',
-    description: 'Authoritative, scholarly, and structurally rigorous.',
+    description: 'Professional, scholarly, precise, and structurally rigorous.',
   },
   {
     value: 'Conversational',
@@ -438,7 +438,7 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
               </span>
             </div>
             <p className="text-xs text-zinc-400 mb-3">
-              Optional nuance for setting, pacing, or point of view.
+              Default: professional, formal, academically rigorous storytelling, adapted to the book's subject.
             </p>
             <textarea
               id="custom-style-note"
@@ -446,7 +446,7 @@ const ConfigDrawer: React.FC<ConfigDrawerProps> = ({
               maxLength={300}
               value={config.customNote}
               onChange={(e) => onChange({ ...config, customNote: e.target.value })}
-              placeholder="e.g., First-person perspective with quiet coastal imagery..."
+              placeholder="Professional formal academic narrative..."
               className="w-full rounded-xl bg-zinc-950/60 border border-zinc-800 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
             />
           </section>
